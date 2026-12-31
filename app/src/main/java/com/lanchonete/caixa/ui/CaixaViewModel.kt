@@ -54,7 +54,7 @@ class CaixaViewModel(
     private val appUpdater: AppUpdater? = null
 ) : ViewModel() {
 
-    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.4.0"
+    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.5.0"
 
     val allMenuItems: StateFlow<List<MenuItem>> = repository.observeAllMenuItems()
         .stateIn(
@@ -542,11 +542,14 @@ class CaixaViewModel(
         }
     }
 
-    fun markOrderAsPaid(orderId: Long, paymentMethod: String) {
+    fun markOrderAsPaid(orderId: Long, paymentMethod: String, changeCents: Long? = null) {
         viewModelScope.launch {
             runCatching { repository.markOrderPaid(orderId, paymentMethod) }
                 .onSuccess {
-                    _userMessage.value = "Pedido #$orderId marcado como Pago ($paymentMethod)"
+                    val trocoSuffix = if (changeCents != null && changeCents > 0L) {
+                        " • Troco: ${CurrencyUtils.formatBrl(changeCents)}"
+                    } else ""
+                    _userMessage.value = "Pedido #$orderId marcado como Pago ($paymentMethod)$trocoSuffix"
                 }
                 .onFailure {
                     _userMessage.value = "Erro ao marcar pedido como pago."

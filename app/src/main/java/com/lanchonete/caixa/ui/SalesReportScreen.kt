@@ -107,6 +107,7 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
     var clearStep by remember { mutableIntStateOf(0) }
     var orderToDelete by remember { mutableStateOf<SaleOrderWithLines?>(null) }
     var orderToMarkPaid by remember { mutableStateOf<SaleOrderWithLines?>(null) }
+    var cashPayoffOrder by remember { mutableStateOf<SaleOrderWithLines?>(null) }
     var partialPayOrderId by remember { mutableStateOf<Long?>(null) }
     var expandedOrderIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showProductCounts by remember { mutableStateOf(false) }
@@ -691,8 +692,13 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
                     methods.forEach { (method, icon) ->
                         Button(
                             onClick = {
-                                viewModel.markOrderAsPaid(unpaidOrder.orderId, method)
-                                orderToMarkPaid = null
+                                if (method == "Dinheiro") {
+                                    cashPayoffOrder = unpaidOrder
+                                    orderToMarkPaid = null
+                                } else {
+                                    viewModel.markOrderAsPaid(unpaidOrder.orderId, method)
+                                    orderToMarkPaid = null
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = CaixaColors.CashGreen,
@@ -728,6 +734,26 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
         )
     }
 
+    val targetCashOrder = cashPayoffOrder
+    if (targetCashOrder != null) {
+        CashPayoffDialog(
+            order = targetCashOrder,
+            onBack = {
+                orderToMarkPaid = targetCashOrder
+                cashPayoffOrder = null
+            },
+            onDismiss = { cashPayoffOrder = null },
+            onConfirm = { changeCents ->
+                viewModel.markOrderAsPaid(
+                    orderId = targetCashOrder.orderId,
+                    paymentMethod = "Dinheiro",
+                    changeCents = changeCents
+                )
+                cashPayoffOrder = null
+            }
+        )
+    }
+
     if (livePartialOrder != null && !livePartialOrder.isPaid) {
         PartialPaymentSheet(
             order = livePartialOrder,
@@ -743,6 +769,251 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
             }
         )
     }
+}
+
+@Composable
+private fun CashPayoffDialog(
+    order: SaleOrderWithLines,
+    onBack: () -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: (changeCents: Long) -> Unit
+) {
+    val amountDueCents = order.remainingCents
+    var cashPaidText by remember(order.orderId, amountDueCents) { mutableStateOf("") }
+    val parsedCashCents = remember(cashPaidText) {
+        if (cashPaidText.isBlank()) null else CurrencyUtils.parseBrlToCents(cashPaidText)
+    }
+    val hasInvalidInput = cashPaidText.isNotBlank() && parsedCashCents == null
+    val isInsufficient = parsedCashCents != null && parsedCashCents < amountDueCents
+    val effectivePaidCents = parsedCashCents ?: amountDueCents
+    val changeCents = if (!hasInvalidInput && !isInsufficient) {
+        (effectivePaidCents - amountDueCents).coerceAtLeast(0L)
+    } else null
+
+    val shortcuts = remember(amountDueCents) {
+        val next50 = ((amountDueCents / 5000L) + 1L) * 5000L
+        val next100 = ((amountDueCents / 5000L) + 2L) * 5000L
+        val higherBills = listOf(1000L, 2000L, 5000L, 10000L, 15000L, 20000L, next50, next100)
+            .filter { it > amountDueCents }
+            .distinct()
+            .sorted()
+            .take(2)
+        listOf("Exato" to amountDueCents) + higherBills.map { cents ->
+            "R$ ${cents / 100}" to cents
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Pagamento em Dinheiro — Pedido #${order.orderId}",
+                fontWeight = FontWeight.ExtraBold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CaixaColors.SurfaceWarm,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (order.isPartiallyPaid) {
+                            Text(
+                                text = "Total: ${CurrencyUtils.formatBrl(order.totalCents)} • Já pago: ${CurrencyUtils.formatBrl(order.effectivePaidCents)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CaixaColors.InkSecondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Valor a cobrar:",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = CaixaColors.InkPrimary
+                            )
+                            Text(
+                                text = CurrencyUtils.formatBrl(amountDueCents),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = CaixaColors.BrandRed,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = cashPaidText,
+                    onValueChange = { cashPaidText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Valor pago em dinheiro (R$)") },
+                    placeholder = { Text("Ex: ${formatReportCentsPlain(amountDueCents)}") },
+                    singleLine = true,
+                    isError = hasInvalidInput || isInsufficient,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Done
+                    ),
+                    trailingIcon = {
+                        if (cashPaidText.isNotEmpty()) {
+                            IconButton(onClick = { cashPaidText = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Limpar valor")
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    shortcuts.forEach { (label, cents) ->
+                        OutlinedButton(
+                            onClick = { cashPaidText = formatReportCentsPlain(cents) },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                when {
+                    hasInvalidInput -> {
+                        Surface(
+                            color = CaixaColors.DangerSoft,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Digite um valor válido (ex: 50,00).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CaixaColors.DangerRed,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    isInsufficient && parsedCashCents != null -> {
+                        Surface(
+                            color = CaixaColors.DangerSoft,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Faltam ${CurrencyUtils.formatBrl(amountDueCents - parsedCashCents)} para quitar o pedido.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CaixaColors.DangerRed,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    changeCents != null -> {
+                        Surface(
+                            color = CaixaColors.CashGreenSoft,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, CaixaColors.CashGreen.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (parsedCashCents != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Valor pago em dinheiro:",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = CaixaColors.CashGreenDark,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = CurrencyUtils.formatBrl(parsedCashCents),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = CaixaColors.CashGreenDark,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Troco a devolver:",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = CaixaColors.CashGreenDark,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = CurrencyUtils.formatBrl(changeCents),
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = CaixaColors.CashGreenDark
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(changeCents ?: 0L) },
+                enabled = !hasInvalidInput && !isInsufficient,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CaixaColors.CashGreen,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(
+                    text = "Confirmar Pagamento",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onBack) {
+                Text("Voltar")
+            }
+        }
+    )
 }
 
 @Composable
