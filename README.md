@@ -4,7 +4,7 @@ Aplicativo Android nativo (Kotlin + Jetpack Compose Material 3 + Room SQLite) **
 
 ## Download do APK (v1.0.0)
 
-- **Download direto:** [CaixaLanchonete.apk](https://github.com/joaovictor0902/caixa-lanchonete/releases/download/v1.0.0/CaixaLanchonete.apk)
+- **Download direto:** [CaixaLanchonete.apk](https://github.com/joaovictor0902/caixa-lanchonete/raw/main/releases/CaixaLanchonete.apk)
 - **Página da Release:** [v1.0.0](https://github.com/joaovictor0902/caixa-lanchonete/releases/tag/v1.0.0)
 - **Tamanho:** 1,4 MB (`1.499.307` bytes — otimizado com R8)
 - **SHA-256:** `68466677f992e55cb55f492899aa596f5439135153e5a6de79941a4706c87669`
