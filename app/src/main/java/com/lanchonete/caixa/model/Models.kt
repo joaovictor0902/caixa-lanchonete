@@ -1,0 +1,237 @@
+package com.lanchonete.caixa.model
+
+import kotlinx.coroutines.flow.Flow
+import java.math.BigDecimal
+import java.text.NumberFormat
+import java.util.Locale
+
+enum class ItemCategory {
+    LANCHE,
+    ADICIONAL
+}
+
+data class MenuItem(
+    val id: Long = 0L,
+    val code: String,
+    val name: String,
+    val description: String,
+    val priceCents: Long,
+    val category: ItemCategory,
+    val isActive: Boolean = true,
+    val sortOrder: Int = 0
+)
+
+data class SelectedAddon(
+    val menuItemId: Long,
+    val name: String,
+    val unitPriceCents: Long,
+    val quantity: Int = 1
+) {
+    val subtotalCents: Long
+        get() = unitPriceCents * quantity
+}
+
+data class CartLineItem(
+    val lineId: String,
+    val menuItemId: Long,
+    val code: String,
+    val name: String,
+    val basePriceCents: Long,
+    val quantity: Int = 1,
+    val addons: List<SelectedAddon> = emptyList()
+) {
+    val addonsPerUnitCents: Long
+        get() = addons.sumOf { it.subtotalCents }
+
+    val unitTotalCents: Long
+        get() = basePriceCents + addonsPerUnitCents
+
+    val lineTotalCents: Long
+        get() = unitTotalCents * quantity
+}
+
+data class SaleOrderLine(
+    val id: Long = 0L,
+    val orderId: Long = 0L,
+    val menuItemId: Long,
+    val code: String,
+    val name: String,
+    val category: ItemCategory,
+    val unitPriceCents: Long,
+    val quantity: Int,
+    val parentLineKey: String,
+    val isAddon: Boolean
+) {
+    val subtotalCents: Long
+        get() = unitPriceCents * quantity
+}
+
+data class SaleOrderWithLines(
+    val orderId: Long,
+    val createdAtMillis: Long,
+    val totalCents: Long,
+    val paymentMethod: String,
+    val lines: List<SaleOrderLine>
+)
+
+data class ProductSalesCount(
+    val name: String,
+    val code: String,
+    val isAddon: Boolean,
+    val totalQuantitySold: Int,
+    val totalRevenueCents: Long
+)
+
+data class SalesSummary(
+    val totalRevenueCents: Long,
+    val totalOrdersCount: Int,
+    val totalLanchesSold: Int,
+    val totalAddonsSold: Int,
+    val lanchesBreakdown: List<ProductSalesCount>,
+    val addonsBreakdown: List<ProductSalesCount>,
+    val orders: List<SaleOrderWithLines>
+)
+
+interface CaixaRepository {
+    fun observeAllMenuItems(): Flow<List<MenuItem>>
+    fun observeOrdersInRange(startMillis: Long, endMillis: Long): Flow<List<SaleOrderWithLines>>
+    suspend fun ensureSeeded()
+    suspend fun upsertMenuItem(item: MenuItem): Long
+    suspend fun deleteMenuItem(id: Long)
+    suspend fun restoreDefaultMenu()
+    suspend fun recordSale(cartItems: List<CartLineItem>, paymentMethod: String): Long
+    suspend fun deleteOrder(orderId: Long)
+    suspend fun clearOrdersInRange(startMillis: Long, endMillis: Long)
+}
+
+object CurrencyUtils {
+    private val brLocale: Locale = Locale.forLanguageTag("pt-BR")
+    private val allowedCharsRegex = Regex("""[0-9.,]+""")
+    private val brThousandsOnlyRegex = Regex("""[1-9]\d{0,2}(\.\d{3})+""")
+
+    fun formatBrl(cents: Long): String {
+        val formatter = NumberFormat.getCurrencyInstance(brLocale)
+        return formatter.format(BigDecimal.valueOf(cents, 2))
+            .replace('\u00A0', ' ')
+            .replace('\u202F', ' ')
+    }
+
+    fun parseBrlToCents(input: String): Long? {
+        val cleaned = input
+            .replace('\u00A0', ' ')
+            .replace('\u202F', ' ')
+            .replace("R$", "", ignoreCase = true)
+            .replace(" ", "")
+            .trim()
+
+        if (cleaned.isEmpty() || cleaned.contains('-')) return null
+        if (!allowedCharsRegex.matches(cleaned)) return null
+
+        val lastComma = cleaned.lastIndexOf(',')
+        val lastDot = cleaned.lastIndexOf('.')
+
+        val normalized: String = when {
+            lastComma >= 0 && lastDot >= 0 -> {
+                val decimalSep = if (lastComma > lastDot) ',' else '.'
+                val thousandsSep = if (decimalSep == ',') '.' else ','
+                if (cleaned.count { it == decimalSep } != 1) return null
+                val parts = cleaned.split(decimalSep)
+                val integerPart = parts[0]
+                val fractionPart = parts[1]
+                if (integerPart.isEmpty() || fractionPart.length !in 1..2) return null
+                val thousandsGroups = integerPart.split(thousandsSep)
+                if (thousandsGroups.any { it.isEmpty() }) return null
+                if (thousandsGroups.size > 1) {
+                    if (thousandsGroups[0].length !in 1..3) return null
+                    if (thousandsGroups.drop(1).any { it.length != 3 }) return null
+                }
+                "${thousandsGroups.joinToString("")}.$fractionPart"
+            }
+
+            lastComma >= 0 -> {
+                if (cleaned.count { it == ',' } != 1) return null
+                val parts = cleaned.split(',')
+                val integerPart = parts[0]
+                val fractionPart = parts[1]
+                if (fractionPart.length !in 1..2) return null
+                "${integerPart.ifEmpty { "0" }}.$fractionPart"
+            }
+
+            lastDot >= 0 -> {
+                if (brThousandsOnlyRegex.matches(cleaned)) {
+                    cleaned.replace(".", "")
+                } else {
+                    if (cleaned.count { it == '.' } != 1) return null
+                    val parts = cleaned.split('.')
+                    val integerPart = parts[0]
+                    val fractionPart = parts[1]
+                    if (fractionPart.length !in 1..2) return null
+                    "${integerPart.ifEmpty { "0" }}.$fractionPart"
+                }
+            }
+
+            else -> cleaned
+        }
+
+        return try {
+            val cents = BigDecimal(normalized)
+                .multiply(BigDecimal(100))
+                .longValueExact()
+            if (cents < 0L) null else cents
+        } catch (_: NumberFormatException) {
+            null
+        } catch (_: ArithmeticException) {
+            null
+        }
+    }
+
+    fun summarizeOrders(orders: List<SaleOrderWithLines>): SalesSummary {
+        val allLines = orders.flatMap { it.lines }
+        val lancheLines = allLines.filter { !it.isAddon }
+        val addonLines = allLines.filter { it.isAddon }
+
+        val lanchesBreakdown = lancheLines
+            .groupBy { it.code to it.name }
+            .map { (key, lines) ->
+                ProductSalesCount(
+                    name = key.second,
+                    code = key.first,
+                    isAddon = false,
+                    totalQuantitySold = lines.sumOf { it.quantity },
+                    totalRevenueCents = lines.sumOf { it.subtotalCents }
+                )
+            }
+            .sortedWith(
+                compareByDescending<ProductSalesCount> { it.totalQuantitySold }
+                    .thenByDescending { it.totalRevenueCents }
+                    .thenBy { it.code }
+            )
+
+        val addonsBreakdown = addonLines
+            .groupBy { it.name }
+            .map { (name, lines) ->
+                ProductSalesCount(
+                    name = name,
+                    code = lines.minOf { it.code },
+                    isAddon = true,
+                    totalQuantitySold = lines.sumOf { it.quantity },
+                    totalRevenueCents = lines.sumOf { it.subtotalCents }
+                )
+            }
+            .sortedWith(
+                compareByDescending<ProductSalesCount> { it.totalQuantitySold }
+                    .thenByDescending { it.totalRevenueCents }
+                    .thenBy { it.name }
+            )
+
+        return SalesSummary(
+            totalRevenueCents = orders.sumOf { it.totalCents },
+            totalOrdersCount = orders.size,
+            totalLanchesSold = lancheLines.sumOf { it.quantity },
+            totalAddonsSold = addonLines.sumOf { it.quantity },
+            lanchesBreakdown = lanchesBreakdown,
+            addonsBreakdown = addonsBreakdown,
+            orders = orders
+        )
+    }
+}

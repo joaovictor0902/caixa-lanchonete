@@ -1,0 +1,6 @@
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao interface * { *; }
+-keep class com.lanchonete.caixa.model.** { *; }
+-keep class com.lanchonete.caixa.data.** { *; }
+-dontwarn androidx.room.paging.**

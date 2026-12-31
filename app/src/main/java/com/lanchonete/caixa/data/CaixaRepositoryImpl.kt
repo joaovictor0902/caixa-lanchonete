@@ -1,0 +1,132 @@
+package com.lanchonete.caixa.data
+
+import androidx.room.withTransaction
+import com.lanchonete.caixa.model.CaixaRepository
+import com.lanchonete.caixa.model.CartLineItem
+import com.lanchonete.caixa.model.ItemCategory
+import com.lanchonete.caixa.model.MenuItem
+import com.lanchonete.caixa.model.SaleOrderWithLines
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
+
+    private val dao: CaixaDao = db.caixaDao()
+
+    override fun observeAllMenuItems(): Flow<List<MenuItem>> {
+        return dao.observeAllMenuItems().map { entities ->
+            entities.map { it.toDomain() }
+        }
+    }
+
+    override fun observeOrdersInRange(
+        startMillis: Long,
+        endMillis: Long
+    ): Flow<List<SaleOrderWithLines>> {
+        return dao.observeOrdersInRange(startMillis, endMillis).map { orders ->
+            orders.map { it.toDomain() }
+        }
+    }
+
+    override suspend fun ensureSeeded() {
+        db.withTransaction {
+            val alreadySeeded = dao.getMetaValue(META_INITIAL_SEED_DONE) == META_VALUE_DONE
+            if (!alreadySeeded) {
+                // Avoid overwriting if items already exist for any reason before the flag was saved.
+                if (dao.countMenuItems() == 0) {
+                    dao.insertMenuItems(InitialMenuSeed.defaultItems().map { it.toEntity() })
+                }
+                dao.putMeta(AppMetaEntity(key = META_INITIAL_SEED_DONE, value = META_VALUE_DONE))
+            }
+        }
+    }
+
+    override suspend fun upsertMenuItem(item: MenuItem): Long {
+        return dao.upsertMenuItem(item.toEntity())
+    }
+
+    override suspend fun deleteMenuItem(id: Long) {
+        dao.deleteMenuItemById(id)
+    }
+
+    override suspend fun restoreDefaultMenu() {
+        db.withTransaction {
+            dao.deleteAllMenuItems()
+            dao.insertMenuItems(InitialMenuSeed.defaultItems().map { it.toEntity() })
+            dao.putMeta(AppMetaEntity(key = META_INITIAL_SEED_DONE, value = META_VALUE_DONE))
+        }
+    }
+
+    override suspend fun recordSale(
+        cartItems: List<CartLineItem>,
+        paymentMethod: String
+    ): Long {
+        require(cartItems.isNotEmpty()) { "O pedido não pode estar vazio." }
+        require(cartItems.all { it.quantity > 0 }) { "Quantidade de lanche inválida." }
+        require(cartItems.all { line -> line.addons.all { it.quantity > 0 } }) {
+            "Quantidade de adicional inválida."
+        }
+
+        val normalizedPayment = paymentMethod.trim().ifEmpty { "Dinheiro" }
+
+        return db.withTransaction {
+            val totalCents = cartItems.sumOf { it.lineTotalCents }
+            val orderId = dao.insertOrder(
+                SaleOrderEntity(
+                    createdAtMillis = System.currentTimeMillis(),
+                    totalCents = totalCents,
+                    paymentMethod = normalizedPayment
+                )
+            )
+
+            val lines = buildList {
+                cartItems.forEach { item ->
+                    add(
+                        SaleOrderLineEntity(
+                            orderId = orderId,
+                            menuItemId = item.menuItemId,
+                            code = item.code,
+                            name = item.name,
+                            category = ItemCategory.LANCHE.name,
+                            unitPriceCents = item.basePriceCents,
+                            quantity = item.quantity,
+                            parentLineKey = item.lineId,
+                            isAddon = false
+                        )
+                    )
+                    item.addons.forEach { addon ->
+                        add(
+                            SaleOrderLineEntity(
+                                orderId = orderId,
+                                menuItemId = addon.menuItemId,
+                                code = "",
+                                name = addon.name,
+                                category = ItemCategory.ADICIONAL.name,
+                                unitPriceCents = addon.unitPriceCents,
+                                quantity = addon.quantity * item.quantity,
+                                parentLineKey = item.lineId,
+                                isAddon = true
+                            )
+                        )
+                    }
+                }
+            }
+
+            dao.insertOrderLines(lines)
+            orderId
+        }
+    }
+
+    override suspend fun deleteOrder(orderId: Long) {
+        dao.deleteOrderById(orderId)
+    }
+
+    override suspend fun clearOrdersInRange(startMillis: Long, endMillis: Long) {
+        dao.clearOrdersInRange(startMillis, endMillis)
+    }
+
+    private companion object {
+        const val META_INITIAL_SEED_DONE = "initial_seed_done"
+        const val META_VALUE_DONE = "1"
+    }
+}
