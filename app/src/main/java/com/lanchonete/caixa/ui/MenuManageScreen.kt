@@ -74,6 +74,7 @@ private val MENU_LOCALE = Locale.forLanguageTag("pt-BR")
 
 private enum class MenuFilter {
     LANCHES,
+    BEBIDAS,
     ADICIONAIS,
     INATIVOS
 }
@@ -89,6 +90,7 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
     val allItems by viewModel.allMenuItems.collectAsStateWithLifecycle()
 
     var selectedFilter by remember { mutableStateOf(MenuFilter.LANCHES) }
+    var searchQuery by remember { mutableStateOf("") }
     var editorState by remember { mutableStateOf<EditorState?>(null) }
     var itemToDelete by remember { mutableStateOf<MenuItem?>(null) }
     var showRestoreConfirm by remember { mutableStateOf(false) }
@@ -96,6 +98,10 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
     val activeLanches = remember(allItems) {
         allItems.filter { it.category == ItemCategory.LANCHE && it.isActive }
             .sortedWith(compareBy<MenuItem>({ it.sortOrder }, { it.code.toIntOrNull() ?: Int.MAX_VALUE }, { it.code }, { it.name }))
+    }
+    val activeBebidas = remember(allItems) {
+        allItems.filter { it.category == ItemCategory.BEBIDA && it.isActive }
+            .sortedWith(compareBy<MenuItem>({ it.sortOrder }, { it.code }, { it.name }))
     }
     val activeAddons = remember(allItems) {
         allItems.filter { it.category == ItemCategory.ADICIONAL && it.isActive }
@@ -106,10 +112,22 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
             .sortedWith(compareBy<MenuItem>({ it.category }, { it.sortOrder }, { it.code.toIntOrNull() ?: Int.MAX_VALUE }, { it.name }))
     }
 
-    val visibleItems = when (selectedFilter) {
-        MenuFilter.LANCHES -> activeLanches
-        MenuFilter.ADICIONAIS -> activeAddons
-        MenuFilter.INATIVOS -> inactiveItems
+    val normalizedQuery = remember(searchQuery) { searchQuery.trim().lowercase(MENU_LOCALE) }
+    val visibleItems = remember(selectedFilter, normalizedQuery, allItems, activeLanches, activeBebidas, activeAddons, inactiveItems) {
+        if (normalizedQuery.isNotEmpty()) {
+            allItems.filter {
+                it.name.lowercase(MENU_LOCALE).contains(normalizedQuery) ||
+                    it.code.lowercase(MENU_LOCALE).contains(normalizedQuery) ||
+                    it.description.lowercase(MENU_LOCALE).contains(normalizedQuery)
+            }.sortedWith(compareBy<MenuItem>({ !it.isActive }, { it.category }, { it.sortOrder }, { it.name }))
+        } else {
+            when (selectedFilter) {
+                MenuFilter.LANCHES -> activeLanches
+                MenuFilter.BEBIDAS -> activeBebidas
+                MenuFilter.ADICIONAIS -> activeAddons
+                MenuFilter.INATIVOS -> inactiveItems
+            }
+        }
     }
 
     Scaffold(
@@ -118,10 +136,10 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = {
-                    val defaultCat = if (selectedFilter == MenuFilter.ADICIONAIS) {
-                        ItemCategory.ADICIONAL
-                    } else {
-                        ItemCategory.LANCHE
+                    val defaultCat = when (selectedFilter) {
+                        MenuFilter.ADICIONAIS -> ItemCategory.ADICIONAL
+                        MenuFilter.BEBIDAS -> ItemCategory.BEBIDA
+                        else -> ItemCategory.LANCHE
                     }
                     editorState = EditorState(existing = null, defaultCategory = defaultCat)
                 },
@@ -190,6 +208,24 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
 
                     Spacer(modifier = Modifier.height(6.dp))
 
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = {
+                            Text(
+                                text = "Buscar produto (ativo ou inativo)...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -197,11 +233,14 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
-                            selected = selectedFilter == MenuFilter.LANCHES,
-                            onClick = { selectedFilter = MenuFilter.LANCHES },
+                            selected = selectedFilter == MenuFilter.LANCHES && normalizedQuery.isEmpty(),
+                            onClick = {
+                                selectedFilter = MenuFilter.LANCHES
+                                searchQuery = ""
+                            },
                             label = {
                                 Text(
-                                    text = "Lanches",
+                                    text = "Lanches (${activeLanches.size})",
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
                                 )
@@ -212,11 +251,14 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
                             )
                         )
                         FilterChip(
-                            selected = selectedFilter == MenuFilter.ADICIONAIS,
-                            onClick = { selectedFilter = MenuFilter.ADICIONAIS },
+                            selected = selectedFilter == MenuFilter.BEBIDAS && normalizedQuery.isEmpty(),
+                            onClick = {
+                                selectedFilter = MenuFilter.BEBIDAS
+                                searchQuery = ""
+                            },
                             label = {
                                 Text(
-                                    text = "Adicionais",
+                                    text = "Bebidas (${activeBebidas.size})",
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
                                 )
@@ -227,8 +269,29 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
                             )
                         )
                         FilterChip(
-                            selected = selectedFilter == MenuFilter.INATIVOS,
-                            onClick = { selectedFilter = MenuFilter.INATIVOS },
+                            selected = selectedFilter == MenuFilter.ADICIONAIS && normalizedQuery.isEmpty(),
+                            onClick = {
+                                selectedFilter = MenuFilter.ADICIONAIS
+                                searchQuery = ""
+                            },
+                            label = {
+                                Text(
+                                    text = "Adicionais (${activeAddons.size})",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CaixaColors.BrandOrange,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                        FilterChip(
+                            selected = selectedFilter == MenuFilter.INATIVOS && normalizedQuery.isEmpty(),
+                            onClick = {
+                                selectedFilter = MenuFilter.INATIVOS
+                                searchQuery = ""
+                            },
                             label = {
                                 Text(
                                     text = "Inativos (${inactiveItems.size})",
@@ -243,10 +306,10 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
                         )
                     }
 
-                    if (selectedFilter == MenuFilter.INATIVOS && inactiveItems.isNotEmpty()) {
+                    if (selectedFilter == MenuFilter.INATIVOS && inactiveItems.isNotEmpty() && normalizedQuery.isEmpty()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Ative um item e informe o preço para ele aparecer no Caixa.",
+                            text = "Toque em Ativar e informe o preço para o item aparecer no Caixa.",
                             style = MaterialTheme.typography.bodySmall,
                             color = CaixaColors.InkSecondary
                         )
@@ -270,8 +333,11 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = when (selectedFilter) {
+                        text = if (normalizedQuery.isNotEmpty()) {
+                            "Nenhum produto encontrado para \"$searchQuery\""
+                        } else when (selectedFilter) {
                             MenuFilter.LANCHES -> "Nenhum lanche ativo"
+                            MenuFilter.BEBIDAS -> "Nenhuma bebida ativa"
                             MenuFilter.ADICIONAIS -> "Nenhum adicional ativo"
                             MenuFilter.INATIVOS -> "Todos os itens estão ativos!"
                         },
@@ -291,13 +357,13 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
                     ) { item ->
                         MenuManageCard(
                             item = item,
-                            showCategoryBadge = selectedFilter == MenuFilter.INATIVOS,
+                            showCategoryBadge = selectedFilter == MenuFilter.INATIVOS || normalizedQuery.isNotEmpty(),
                             onEdit = {
                                 editorState = EditorState(existing = item)
                             },
                             onToggleActive = { desiredActive ->
                                 if (desiredActive && item.priceCents <= 0L) {
-                                    // Itens 18-25 sem preço abrem edição para informar valor antes de ativar
+                                    // Itens sem preço abrem edição para informar valor antes de ativar
                                     editorState = EditorState(existing = item, forceActive = true)
                                 } else {
                                     viewModel.toggleMenuItemActive(item)
@@ -316,7 +382,11 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
         val maxSortOrderByCategory = remember(allItems) {
             ItemCategory.entries.associateWith { cat ->
                 allItems.filter { it.category == cat }.maxOfOrNull { it.sortOrder }
-                    ?: if (cat == ItemCategory.ADICIONAL) 100 else 0
+                    ?: when (cat) {
+                        ItemCategory.ADICIONAL -> 100
+                        ItemCategory.BEBIDA -> 200
+                        ItemCategory.LANCHE -> 0
+                    }
             }
         }
         MenuItemEditorDialog(
@@ -363,7 +433,7 @@ fun MenuManageScreen(viewModel: CaixaViewModel) {
             title = { Text("Restaurar cardápio padrão?") },
             text = {
                 Text(
-                    "Todos os 28 lanches e 11 adicionais voltarão aos nomes, preços e status originais. Itens criados manualmente serão removidos. As vendas já feitas não serão apagadas."
+                    "Todos os 32 lanches, 40 bebidas/sucos e 11 adicionais voltarão aos nomes, preços e status originais. Itens criados manualmente serão removidos. As vendas já feitas não serão apagadas."
                 )
             },
             confirmButton = {
@@ -416,16 +486,22 @@ private fun MenuManageCard(
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             when {
+                                !item.isActive -> CaixaColors.OutlineWarm
                                 item.category == ItemCategory.ADICIONAL -> CaixaColors.BrandOrangeSoft
-                                item.isActive -> CaixaColors.CodeBadgeAmber
-                                else -> CaixaColors.OutlineWarm
+                                item.category == ItemCategory.BEBIDA -> CaixaColors.CodeBadgeAmber.copy(alpha = 0.45f)
+                                else -> CaixaColors.CodeBadgeAmber
                             }
                         ),
                     contentAlignment = Alignment.Center
                 ) {
+                    val defaultBadge = when (item.category) {
+                        ItemCategory.ADICIONAL -> "AD"
+                        ItemCategory.BEBIDA -> "BD"
+                        ItemCategory.LANCHE -> "LN"
+                    }
                     Text(
-                        text = if (item.code.isNotBlank()) item.code else "AD",
-                        fontSize = 15.sp,
+                        text = if (item.code.isNotBlank()) item.code else defaultBadge,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (item.category == ItemCategory.ADICIONAL) {
                             CaixaColors.BrandOrange
@@ -455,8 +531,13 @@ private fun MenuManageCard(
                                 color = CaixaColors.SurfaceWarm,
                                 shape = RoundedCornerShape(999.dp)
                             ) {
+                                val catLabel = when (item.category) {
+                                    ItemCategory.LANCHE -> "Lanche"
+                                    ItemCategory.BEBIDA -> "Bebida"
+                                    ItemCategory.ADICIONAL -> "Adicional"
+                                }
                                 Text(
-                                    text = if (item.category == ItemCategory.LANCHE) "Lanche" else "Adicional",
+                                    text = catLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = CaixaColors.InkSecondary,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -489,7 +570,7 @@ private fun MenuManageCard(
                         text = CurrencyUtils.formatBrl(item.priceCents),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = CaixaColors.CashGreen
+                        color = if (item.isActive) CaixaColors.CashGreen else CaixaColors.InkSecondary
                     )
                 } else {
                     Surface(
@@ -506,7 +587,27 @@ private fun MenuManageCard(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Surface(
+                        onClick = { onToggleActive(!item.isActive) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (item.isActive) CaixaColors.DangerSoft else CaixaColors.CashGreenSoft,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (item.isActive) CaixaColors.DangerRed.copy(alpha = 0.35f) else CaixaColors.CashGreen.copy(alpha = 0.45f)
+                        )
+                    ) {
+                        Text(
+                            text = if (item.isActive) "Inativar" else "Ativar",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (item.isActive) CaixaColors.DangerRed else CaixaColors.CashGreenDark,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
                     Switch(
                         checked = item.isActive,
                         onCheckedChange = onToggleActive,
@@ -517,18 +618,20 @@ private fun MenuManageCard(
                             uncheckedTrackColor = CaixaColors.OutlineStrong
                         )
                     )
-                    IconButton(onClick = onEdit) {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = "Editar ${item.name}",
-                            tint = CaixaColors.BrandRed
+                            tint = CaixaColors.BrandRed,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    IconButton(onClick = onDelete) {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "Excluir ${item.name}",
-                            tint = CaixaColors.DangerRed
+                            tint = CaixaColors.DangerRed,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -636,7 +739,9 @@ private fun MenuItemEditorDialog(
                     color = CaixaColors.InkSecondary
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
@@ -646,8 +751,16 @@ private fun MenuItemEditorDialog(
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = CaixaColors.BrandRed,
                             selectedLabelColor = Color.White
-                        ),
-                        modifier = Modifier.weight(1f)
+                        )
+                    )
+                    FilterChip(
+                        selected = category == ItemCategory.BEBIDA,
+                        onClick = { category = ItemCategory.BEBIDA },
+                        label = { Text("Bebida", fontWeight = FontWeight.Bold) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = CaixaColors.InkPrimary,
+                            selectedLabelColor = Color.White
+                        )
                     )
                     FilterChip(
                         selected = category == ItemCategory.ADICIONAL,
@@ -656,8 +769,7 @@ private fun MenuItemEditorDialog(
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = CaixaColors.BrandOrange,
                             selectedLabelColor = Color.White
-                        ),
-                        modifier = Modifier.weight(1f)
+                        )
                     )
                 }
 
@@ -672,7 +784,15 @@ private fun MenuItemEditorDialog(
                         label = {
                             Text(if (category == ItemCategory.ADICIONAL) "Código (opc.)" else "Código")
                         },
-                        placeholder = { Text(if (category == ItemCategory.LANCHE) "Ex: 18" else "") },
+                        placeholder = {
+                            Text(
+                                when (category) {
+                                    ItemCategory.LANCHE -> "Ex: 29"
+                                    ItemCategory.BEBIDA -> "Ex: B20"
+                                    ItemCategory.ADICIONAL -> ""
+                                }
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.weight(0.42f),
                         shape = RoundedCornerShape(12.dp)
@@ -708,7 +828,15 @@ private fun MenuItemEditorDialog(
                         nameError = null
                     },
                     label = { Text("Nome *") },
-                    placeholder = { Text("Ex: X Mignon") },
+                    placeholder = {
+                        Text(
+                            when (category) {
+                                ItemCategory.LANCHE -> "Ex: X Mignon"
+                                ItemCategory.BEBIDA -> "Ex: Coca 2L"
+                                ItemCategory.ADICIONAL -> "Ex: Cheddar"
+                            }
+                        )
+                    },
                     singleLine = true,
                     isError = nameError != null,
                     supportingText = nameError?.let { err -> { Text(err) } },
@@ -721,7 +849,7 @@ private fun MenuItemEditorDialog(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("Ingredientes / Descrição") },
-                    placeholder = { Text("Ex: Filé mignon, mussarela, alface e tomate") },
+                    placeholder = { Text("Ex: Refrigerante 2 litros") },
                     minLines = 2,
                     maxLines = 3,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -807,7 +935,12 @@ private fun MenuItemEditorDialog(
                             }
 
                             if (!hasError) {
-                                val nextSort = (maxSortOrderByCategory[category] ?: if (category == ItemCategory.ADICIONAL) 100 else 0) + 1
+                                val defaultSort = when (category) {
+                                    ItemCategory.ADICIONAL -> 100
+                                    ItemCategory.BEBIDA -> 200
+                                    ItemCategory.LANCHE -> 0
+                                }
+                                val nextSort = (maxSortOrderByCategory[category] ?: defaultSort) + 1
                                 val sortOrder = if (existing != null && existing.category == category) existing.sortOrder else nextSort
                                 onSave(
                                     MenuItem(

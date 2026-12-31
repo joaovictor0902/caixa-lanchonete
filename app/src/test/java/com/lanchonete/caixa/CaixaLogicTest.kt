@@ -18,18 +18,20 @@ import org.junit.Test
 class CaixaLogicTest {
 
     @Test
-    fun initialMenuSeed_has28LanchesAnd11AddonsWithExactValues() {
+    fun initialMenuSeed_has32Lanches40BebidasAnd11AddonsWithExactValues() {
         val items = InitialMenuSeed.defaultItems()
         val lanches = items.filter { it.category == ItemCategory.LANCHE }
+        val bebidas = items.filter { it.category == ItemCategory.BEBIDA }
         val addons = items.filter { it.category == ItemCategory.ADICIONAL }
 
-        assertEquals(39, items.size)
-        assertEquals(28, lanches.size)
+        assertEquals(83, items.size)
+        assertEquals(32, lanches.size)
+        assertEquals(40, bebidas.size)
         assertEquals(11, addons.size)
 
-        val expectedCodes = (1..28).map { it.toString().padStart(2, '0') }
+        val expectedCodes = (1..32).map { it.toString().padStart(2, '0') }
         assertEquals(expectedCodes, lanches.map { it.code })
-        assertEquals((1..28).toList(), lanches.map { it.sortOrder })
+        assertEquals((1..32).toList(), lanches.map { it.sortOrder })
 
         val expectedPrices = mapOf(
             "01" to 2000L,
@@ -59,9 +61,13 @@ class CaixaLogicTest {
             "25" to 0L,
             "26" to 3800L,
             "27" to 3800L,
-            "28" to 3800L
+            "28" to 3800L,
+            "29" to 0L,
+            "30" to 0L,
+            "31" to 0L,
+            "32" to 0L
         )
-        val inactiveCodes = (18..25).map { it.toString().padStart(2, '0') }.toSet()
+        val inactiveCodes = ((18..25) + (29..32)).map { it.toString().padStart(2, '0') }.toSet()
 
         lanches.forEach { lanche ->
             assertEquals("Preço incorreto para ${lanche.code}", expectedPrices[lanche.code], lanche.priceCents)
@@ -75,7 +81,15 @@ class CaixaLogicTest {
         }
 
         assertEquals(20, lanches.count { it.isActive })
-        assertEquals(8, lanches.count { !it.isActive })
+        assertEquals(12, lanches.count { !it.isActive })
+
+        assertEquals(27, bebidas.count { it.isActive })
+        assertEquals(13, bebidas.count { !it.isActive })
+        assertEquals(1600L, bebidas.first { it.name == "Coca 2L" }.priceCents)
+        assertEquals(1000L, bebidas.first { it.name == "Suco de Laranja (Água 500ml)" }.priceCents)
+        assertEquals(1500L, bebidas.first { it.name == "Suco de Morango (Leite 500ml)" }.priceCents)
+        assertFalse(bebidas.first { it.name == "Pepsi Twist 2L" }.isActive)
+        assertFalse(bebidas.first { it.name == "Suco de Abacaxi (Água 700ml)" }.isActive)
 
         val expectedAddonNames = listOf(
             "Ovo",
@@ -462,5 +476,35 @@ class CaixaLogicTest {
                 """{"versionCode": abc, "versionName": "1.2.0", "apkUrl": "https://example.com/app.apk"}"""
             )
         )
+    }
+
+    @Test
+    fun summarizeOrders_withBebidas_separatesCountsAndRevenue() {
+        val order = SaleOrderWithLines(
+            orderId = 99L,
+            createdAtMillis = 50_000L,
+            totalCents = 5900L,
+            paymentMethod = "PIX",
+            lines = listOf(
+                SaleOrderLine(1L, 99L, 15L, "15", "X Bacon", ItemCategory.LANCHE, 2800L, 1, "b1", false),
+                SaleOrderLine(2L, 99L, 101L, "", "Ovo", ItemCategory.ADICIONAL, 500L, 1, "b1", true),
+                SaleOrderLine(3L, 99L, 201L, "B01", "Coca 2L", ItemCategory.BEBIDA, 1600L, 1, "b2", false),
+                SaleOrderLine(4L, 99L, 224L, "S05", "Suco de Laranja (Água 500ml)", ItemCategory.BEBIDA, 1000L, 1, "b3", false)
+            ),
+            isPaid = true,
+            isAdvancePayment = false
+        )
+
+        val summary = CurrencyUtils.summarizeOrders(listOf(order))
+        assertEquals(5900L, summary.totalRevenueCents)
+        assertEquals(1, summary.totalLanchesSold)
+        assertEquals(2, summary.totalBebidasSold)
+        assertEquals(1, summary.totalAddonsSold)
+        assertEquals(1, summary.lanchesBreakdown.size)
+        assertEquals(2, summary.bebidasBreakdown.size)
+        assertEquals("Coca 2L", summary.bebidasBreakdown[0].name)
+        assertEquals(1600L, summary.bebidasBreakdown[0].totalRevenueCents)
+        assertEquals("Suco de Laranja (Água 500ml)", summary.bebidasBreakdown[1].name)
+        assertEquals(1000L, summary.bebidasBreakdown[1].totalRevenueCents)
     }
 }

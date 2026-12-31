@@ -287,6 +287,127 @@ object InitialMenuSeed {
             )
         }
 
-        return lanches + adicionais
+        val expansion = v12ExpansionItems()
+        val lanchesDoces = expansion.filter { it.category == ItemCategory.LANCHE }
+        val bebidas = expansion.filter { it.category == ItemCategory.BEBIDA }
+
+        return lanches + lanchesDoces + bebidas + adicionais
+    }
+
+    fun v12ExpansionItems(): List<MenuItem> {
+        val lanchesDoces = listOf(
+            MenuItem(
+                code = "29",
+                name = "Chocolate Preto",
+                description = "Mussarela, chocolate, leite condensado e cereja",
+                priceCents = 0L,
+                category = ItemCategory.LANCHE,
+                isActive = false,
+                sortOrder = 29
+            ),
+            MenuItem(
+                code = "30",
+                name = "Chocolate Branco",
+                description = "Mussarela, chocolate branco, leite condensado e cereja",
+                priceCents = 0L,
+                category = ItemCategory.LANCHE,
+                isActive = false,
+                sortOrder = 30
+            ),
+            MenuItem(
+                code = "31",
+                name = "Sensação",
+                description = "Mussarela, chocolate, leite condensado e morango",
+                priceCents = 0L,
+                category = ItemCategory.LANCHE,
+                isActive = false,
+                sortOrder = 31
+            ),
+            MenuItem(
+                code = "32",
+                name = "Prestígio",
+                description = "Mussarela, chocolate, leite condensado e coco ralado",
+                priceCents = 0L,
+                category = ItemCategory.LANCHE,
+                isActive = false,
+                sortOrder = 32
+            )
+        )
+
+        val refrigerantesEAguasAtivos = listOf(
+            MenuItem(code = "B01", name = "Coca 2L", description = "Refrigerante 2 litros", priceCents = 1600L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 201),
+            MenuItem(code = "B02", name = "Coca 1L", description = "Refrigerante 1 litro", priceCents = 1000L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 202),
+            MenuItem(code = "B03", name = "Coca 600ml", description = "Refrigerante 600ml", priceCents = 800L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 203),
+            MenuItem(code = "B04", name = "Coca 290ml", description = "Refrigerante 290ml", priceCents = 400L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 204),
+            MenuItem(code = "B05", name = "Coca Lata", description = "Refrigerante lata", priceCents = 600L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 205),
+            MenuItem(code = "B06", name = "Guaraná Antarctica Lata", description = "Refrigerante lata", priceCents = 600L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 206),
+            MenuItem(code = "B07", name = "Garoto 2L", description = "Refrigerante 2 litros", priceCents = 1000L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 207),
+            MenuItem(code = "B08", name = "Tubaína 600ml", description = "Refrigerante 600ml", priceCents = 600L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 208),
+            MenuItem(code = "B09", name = "Água Mineral", description = "Sem gás", priceCents = 300L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 209),
+            MenuItem(code = "B10", name = "Água c/ Gás", description = "Com gás", priceCents = 300L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 210),
+            MenuItem(code = "B11", name = "Fanta Lata", description = "Refrigerante lata", priceCents = 600L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 211),
+            MenuItem(code = "B12", name = "Sprite Lata", description = "Refrigerante lata", priceCents = 600L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 212),
+            MenuItem(code = "B13", name = "Schweppes Lata", description = "Refrigerante lata", priceCents = 600L, category = ItemCategory.BEBIDA, isActive = true, sortOrder = 213)
+        )
+
+        val refrigerantesInativos = listOf(
+            MenuItem(code = "B14", name = "Pepsi Twist 2L", description = "Refrigerante 2 litros", priceCents = 0L, category = ItemCategory.BEBIDA, isActive = false, sortOrder = 214),
+            MenuItem(code = "B15", name = "Pepsi Twist Lata", description = "Refrigerante lata", priceCents = 0L, category = ItemCategory.BEBIDA, isActive = false, sortOrder = 215),
+            MenuItem(code = "B16", name = "Guaraná Antarctica 2L", description = "Refrigerante 2 litros", priceCents = 0L, category = ItemCategory.BEBIDA, isActive = false, sortOrder = 216),
+            MenuItem(code = "B17", name = "Soda Lata", description = "Refrigerante lata", priceCents = 0L, category = ItemCategory.BEBIDA, isActive = false, sortOrder = 217),
+            MenuItem(code = "B18", name = "Água Tônica Lata", description = "Refrigerante lata", priceCents = 0L, category = ItemCategory.BEBIDA, isActive = false, sortOrder = 218),
+            MenuItem(code = "B19", name = "Kuat Lata", description = "Refrigerante lata", priceCents = 0L, category = ItemCategory.BEBIDA, isActive = false, sortOrder = 219)
+        )
+
+        val juiceFlavors = listOf(
+            "Abacaxi",
+            "Abacaxi c/ Hortelã",
+            "Acerola",
+            "Caju",
+            "Laranja",
+            "Maracujá",
+            "Morango"
+        )
+
+        val sucosAgua500 = juiceFlavors.mapIndexed { index, flavor ->
+            val code = "S${(index + 1).toString().padStart(2, '0')}"
+            MenuItem(
+                code = code,
+                name = "Suco de $flavor (Água 500ml)",
+                description = "Suco c/ água • 500ml",
+                priceCents = 1000L,
+                category = ItemCategory.BEBIDA,
+                isActive = true,
+                sortOrder = 220 + index
+            )
+        }
+
+        val sucosLeite500 = juiceFlavors.mapIndexed { index, flavor ->
+            val code = "S${(index + 8).toString().padStart(2, '0')}"
+            MenuItem(
+                code = code,
+                name = "Suco de $flavor (Leite 500ml)",
+                description = "Suco c/ leite • 500ml",
+                priceCents = 1500L,
+                category = ItemCategory.BEBIDA,
+                isActive = true,
+                sortOrder = 227 + index
+            )
+        }
+
+        val sucosAgua700 = juiceFlavors.mapIndexed { index, flavor ->
+            val code = "S${(index + 15).toString().padStart(2, '0')}"
+            MenuItem(
+                code = code,
+                name = "Suco de $flavor (Água 700ml)",
+                description = "Suco c/ água • 700ml",
+                priceCents = 0L,
+                category = ItemCategory.BEBIDA,
+                isActive = false,
+                sortOrder = 234 + index
+            )
+        }
+
+        return lanchesDoces + refrigerantesEAguasAtivos + refrigerantesInativos + sucosAgua500 + sucosLeite500 + sucosAgua700
     }
 }

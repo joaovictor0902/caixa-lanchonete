@@ -1,55 +1,55 @@
-# Caixa Lanchonete (Android PDV Offline)
+# Wilson Lanches (Android PDV Offline)
 
-Aplicativo Android nativo (Kotlin + Jetpack Compose Material 3 + Room SQLite) **offline-first** para caixa de lanchonete, com operação local completa (sem fotos nos produtos — apenas número, nome, ingredientes e valor em `R$`) e **verificação/atualização direta dentro do aplicativo** quando houver internet.
+Aplicativo Android nativo (Kotlin + Jetpack Compose Material 3 + Room SQLite) **offline-first** para o caixa do **Wilson Lanches**, com operação local completa (sem fotos nos produtos — apenas número, nome, ingredientes e valor em `R$`) e **verificação/atualização direta dentro do aplicativo** quando houver internet.
 
-## Download do APK (v1.1.0)
+## Download do APK (v1.2.0)
 
 - **Download direto:** [CaixaLanchonete.apk](https://github.com/joaovictor0902/caixa-lanchonete/raw/main/releases/CaixaLanchonete.apk)
-- **Página da Release:** [v1.1.0](https://github.com/joaovictor0902/caixa-lanchonete/releases/tag/v1.1.0)
-- **Tamanho:** 1,5 MB (`1.549.223` bytes — otimizado com R8)
-- **SHA-256:** `3391a98ca6fd2620aa5c71682e795cb5d00283b1855b7797d0359959b6b3b62c`
-- **Versão:** `1.1.0` (`versionCode = 2`) — mantém o mesmo certificado de assinatura da `v1.0.0`, preservando todas as vendas e preços ao atualizar por cima.
+- **Página da Release:** [v1.2.0](https://github.com/joaovictor0902/caixa-lanchonete/releases/tag/v1.2.0)
+- **Tamanho:** 1,5 MB (`1.549.218` bytes — otimizado com R8)
+- **SHA-256:** `4791c8410b43273588b126c2d235e0beea26db936c4d871d30377ea8cf2c93d9`
+- **Versão:** `1.2.0` (`versionCode = 3`) — mantém o mesmo certificado de assinatura das versões `1.0.0` e `1.1.0`, preservando todas as vendas e preços ao atualizar por cima.
 
 ### Como instalar / atualizar no celular Android (7.0+)
-1. Se já possui a `v1.0.0`, baixe e instale a `v1.1.0` por cima (seus dados são mantidos).
-2. Abra o arquivo baixado no gerenciador de arquivos do aparelho.
-3. Se o Android solicitar permissão, toque em **Configurações → Permitir desta fonte** e confirme a instalação.
-4. A partir da `v1.1.0`, o próprio app verifica novas versões ao abrir (ou pelo botão **`v1.1.0 • Atualizar`** no cabeçalho) e baixa/instala diretamente pelo aplicativo.
+- **Quem já está na `v1.1.0`:** basta abrir o aplicativo com internet e confirmar **`Atualizar agora`** no aviso automático na tela inicial (ou tocar em **`v1.1.0 • Atualizar`** no topo do Caixa).
+- **Instalação manual:** baixe o arquivo `CaixaLanchonete.apk` pelo link acima, abra no gerenciador de arquivos e permita a instalação desta fonte se o Android solicitar.
 
 ---
 
-## Novidades da v1.1.0
+## Novidades da v1.2.0
 
-- **Remoção rápida de item específico:** controles **`- qty +`** direto no card do lanche (com diálogo **"Remover qual ...?"** quando houver múltiplas linhas com adicionais diferentes) e botão **`Remover`** na faixa rápida de adicionais.
-- **Pagamento adiantado e pedidos pendentes:** opção **`Marcar como Pago (Adiantado)`** direto na comanda e escolha da situação no fechamento (**`Pago agora`**, **`Pago adiantado`** ou **`Pendente`**), além de resumo **Recebido vs Pendente** e botão **`Marcar como Pago`** no histórico de **Vendas**.
-- **Atualização direta no aplicativo:** verificação automática ao abrir (via `releases/version.json`), download HTTPS com progresso e instalação via `FileProvider`.
+- **Nome atualizado para `Wilson Lanches`** no ícone do celular, cabeçalho do caixa, diálogos e relatório compartilhável.
+- **Todas as Bebidas e Sucos do cardápio** (40 itens):
+  - **27 ativos:** refrigerantes/águas (`Coca 2L`, `1L`, `600ml`, `290ml`, `Lata`, `Guaraná Antarctica Lata`, `Garoto 2L`, `Tubaína 600ml`, `Água Mineral`, `Água c/ Gás`, `Fanta Lata`, `Sprite Lata`, `Schweppes Lata`) e 14 sucos 500ml com água (`R$ 10,00`) e com leite (`R$ 15,00`).
+  - **13 inativos** (marcados com `—` na foto): `Pepsi Twist 2L`/`Lata`, `Guaraná Antarctica 2L`, `Soda Lata`, `Água Tônica Lata`, `Kuat Lata` e os 7 sucos com água `700ml`.
+- **Lanches Doces (29 a 32)** cadastrados como inativos para ativar e precificar quando desejar (`Chocolate Preto`, `Chocolate Branco`, `Sensação`, `Prestígio`).
+- **Botão explícito de `Inativar` / `Ativar` produtos** + barra de busca na aba **Cardápio** e filtro rápido **`Lanches | Bebidas | Todos`** no **Caixa**.
+- **Contagem separada de Bebidas Vendidas** na aba **Vendas** e no resumo compartilhado (WhatsApp).
 
 ---
 
 ## Funcionalidades (3 abas)
 
 ### 1. Caixa
-- Busca rápida por número (ex.: `15`) ou nome (ex.: `bacon`).
-- Toque em qualquer lanche para adicioná-lo imediatamente ao pedido, ajuste com **`- qty +`** direto no card (escolhendo qual variação remover se houver adicionais diferentes) e veja o **Valor Total** na barra fixa inferior.
-- Adicionais rápidos (1 toque para o último lanche, com botão rápido **`Remover`** na faixa) ou botão **+ Adicional** em cada item da comanda, discriminando:
-  - Valor base do lanche (ex.: `15 - X Bacon` — `R$ 28,00`)
-  - Valor de cada adicional (ex.: `+ 1x Adicional Ovo` — `R$ 5,00`)
-  - Subtotal do lanche (`R$ 33,00`) e total completo do pedido.
-- Marcação rápida **`Marcar como Pago (Adiantado)`** na comanda com seleção de **`PIX`**, **`Dinheiro`** ou **`Cartão`**.
-- Fechamento com situação (**`Pago agora`**, **`Pago adiantado`**, **`Pendente`**), forma de pagamento (`Dinheiro`, `PIX`, `Cartão`) e calculadora opcional de **troco**.
-- Verificação manual e aviso de atualização direto no cabeçalho (`v1.1.0 • Atualizar`).
+- Busca rápida por número (ex.: `15`), nome do lanche (ex.: `bacon`) ou bebida (ex.: `coca`, `suco`).
+- Filtros rápidos **`Lanches`**, **`Bebidas`** e **`Todos`**.
+- Controles **`- qty +`** direto no card (com seletor **"Remover qual ...?"** se houver variações com adicionais diferentes) e botão **`Remover`** na faixa rápida de adicionais.
+- Adicionais rápidos (1 toque para o último lanche) ou botão **`+ Adicional`** em cada lanche da comanda (oculto automaticamente nas bebidas).
+- Opção **`Marcar como Pago (Adiantado)`** com seleção rápida (`PIX`, `Dinheiro`, `Cartão`) e fechamento com situação (**`Pago agora`**, **`Pago adiantado`**, **`Pendente`**) e calculadora opcional de **troco**.
+- Verificação automática e manual de atualizações no cabeçalho (**`v1.2.0 • Atualizar`**).
 
 ### 2. Vendas
 - Filtro por período: **Hoje**, **Ontem** ou **Tudo**.
-- Resumo de faturamento total, **total de lanches vendidos (un.)**, adicionais vendidos e número de pedidos, além de faixa **Recebido vs Pendente** (incluindo contagem de pedidos pagos adiantados).
-- Contagem detalhada por lanche e por adicional vendidos.
-- Histórico completo com badges **`PAGO`**, **`PAGO ADIANTADO`** e **`PENDENTE`**, ação **`Marcar como Pago`** nos pedidos pendentes, estorno/exclusão de pedido, compartilhamento do resumo em texto (WhatsApp) e opção de zerar o período com confirmação dupla.
+- Resumo compacto com **Faturamento**, **Pedidos**, **Lanches**, **Bebidas** e **Adicionais**, além da faixa **Recebido vs Pendente**.
+- Contagem detalhada separada por **Lanche Vendido**, **Bebida Vendida** e **Adicional Vendido**.
+- Histórico completo com badges **`PAGO`**, **`PAGO ADIANTADO`** e **`PENDENTE`**, botão **`Marcar como Pago`** nos pedidos pendentes, estorno/exclusão de pedido, compartilhamento do resumo (WhatsApp) e opção de zerar o período com confirmação dupla.
 
 ### 3. Cardápio
-- **Lanches 01–17 e 26–28** pré-cadastrados ativos com os valores do cardápio.
-- **Lanches 18–25** (Filé Mignon e X Burguer Recheado I) salvos na aba **Inativos**, prontos para definir preço e ativar quando desejar.
-- **11 adicionais** (`Ovo`, `Bacon`, `Calabresa`, `Hambúrguer`, `Salsicha`, `Presunto`, `Mussarela`, `Batata Palha`, `Frango`, `Milho` e `Catupiry`) cadastrados inicialmente a `R$ 5,00`, todos editáveis.
-- Criação de novos itens e restauração do cardápio padrão com confirmação.
+- Busca rápida em todos os produtos (ativos e inativos) e filtros **`Lanches`**, **`Bebidas`**, **`Adicionais`** e **`Inativos`**.
+- **32 lanches** (`01`–`17` e `26`–`28` ativos; `18`–`25` e `29`–`32` inativos).
+- **40 bebidas e sucos** (27 ativos + 13 inativos).
+- **11 adicionais** (`R$ 5,00` cada, todos editáveis).
+- Botão visível **`Inativar`** / **`Ativar`** (além da chave Switch), edição de preço/dados, criação de novos itens e restauração do cardápio padrão com confirmação.
 
 ---
 
@@ -60,9 +60,6 @@ Requisitos: JDK 17+, Android SDK (`platforms/android-35` e `build-tools/35.0.0`)
 ```bash
 # Testes unitários
 gradle testDebugUnitTest
-
-# APK Debug
-gradle assembleDebug
 
 # APK Release (usa debug keystore se keystore.properties não existir)
 gradle assembleRelease

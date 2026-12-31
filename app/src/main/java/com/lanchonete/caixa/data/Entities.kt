@@ -81,10 +81,10 @@ data class OrderWithLinesRelation(
 )
 
 private fun parseCategory(value: String): ItemCategory {
-    return if (value == ItemCategory.ADICIONAL.name) {
-        ItemCategory.ADICIONAL
-    } else {
-        ItemCategory.LANCHE
+    return when (value) {
+        ItemCategory.BEBIDA.name -> ItemCategory.BEBIDA
+        ItemCategory.ADICIONAL.name -> ItemCategory.ADICIONAL
+        else -> ItemCategory.LANCHE
     }
 }
 

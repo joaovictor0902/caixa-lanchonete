@@ -18,6 +18,9 @@ interface CaixaDao {
     )
     fun observeAllMenuItems(): Flow<List<MenuItemEntity>>
 
+    @Query("SELECT * FROM menu_items")
+    suspend fun getAllMenuItemsOnce(): List<MenuItemEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMenuItem(item: MenuItemEntity): Long
 

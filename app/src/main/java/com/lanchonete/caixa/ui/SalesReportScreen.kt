@@ -208,7 +208,7 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Grade 2x2 de resumo
+            // Grade compacta de resumo (2 linhas equilibradas)
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -220,14 +220,14 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
                             value = CurrencyUtils.formatBrl(summary.totalRevenueCents),
                             accentColor = CaixaColors.CashGreen,
                             containerColor = CaixaColors.CashGreenSoft,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1.4f)
                         )
                         SummaryKpiCard(
-                            label = "Lanches Vendidos",
-                            value = "${summary.totalLanchesSold} un.",
-                            accentColor = CaixaColors.BrandRed,
-                            containerColor = CaixaColors.BrandRedSoft,
-                            modifier = Modifier.weight(1f)
+                            label = "Pedidos",
+                            value = summary.totalOrdersCount.toString(),
+                            accentColor = CaixaColors.InkPrimary,
+                            containerColor = CaixaColors.SurfaceWarm,
+                            modifier = Modifier.weight(0.8f)
                         )
                     }
                     Row(
@@ -235,17 +235,24 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         SummaryKpiCard(
-                            label = "Adicionais Vendidos",
-                            value = "${summary.totalAddonsSold} un.",
-                            accentColor = CaixaColors.BrandOrange,
-                            containerColor = CaixaColors.BrandOrangeSoft,
+                            label = "Lanches",
+                            value = "${summary.totalLanchesSold} un.",
+                            accentColor = CaixaColors.BrandRed,
+                            containerColor = CaixaColors.BrandRedSoft,
                             modifier = Modifier.weight(1f)
                         )
                         SummaryKpiCard(
-                            label = "Pedidos",
-                            value = summary.totalOrdersCount.toString(),
+                            label = "Bebidas",
+                            value = "${summary.totalBebidasSold} un.",
                             accentColor = CaixaColors.InkPrimary,
-                            containerColor = CaixaColors.SurfaceWarm,
+                            containerColor = CaixaColors.CodeBadgeAmber.copy(alpha = 0.25f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        SummaryKpiCard(
+                            label = "Adicionais",
+                            value = "${summary.totalAddonsSold} un.",
+                            accentColor = CaixaColors.BrandOrange,
+                            containerColor = CaixaColors.BrandOrangeSoft,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -340,7 +347,7 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "As vendas fechadas no Caixa aparecem aqui automaticamente com a contagem de cada lanche e adicional.",
+                                text = "As vendas fechadas no Caixa aparecem aqui automaticamente com a contagem de cada lanche, bebida e adicional.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = CaixaColors.InkSecondary,
                                 textAlign = TextAlign.Center
@@ -357,11 +364,61 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
                     )
                 }
 
-                items(
-                    items = summary.lanchesBreakdown,
-                    key = { "lanche_${it.code}_${it.name}" }
-                ) { product ->
-                    ProductBreakdownCard(product = product, isAddon = false)
+                if (summary.lanchesBreakdown.isEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, CaixaColors.OutlineWarm),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Nenhum lanche vendido neste período.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = summary.lanchesBreakdown,
+                        key = { "lanche_${it.code}_${it.name}" }
+                    ) { product ->
+                        ProductBreakdownCard(product = product, isAddon = false)
+                    }
+                }
+
+                // Contagem por bebida vendida
+                item {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    SectionHeader(
+                        title = "Contagem por Bebida Vendida",
+                        trailing = "${summary.totalBebidasSold} un."
+                    )
+                }
+
+                if (summary.bebidasBreakdown.isEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, CaixaColors.OutlineWarm),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Nenhuma bebida vendida neste período.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = summary.bebidasBreakdown,
+                        key = { "bebida_${it.code}_${it.name}" }
+                    ) { product ->
+                        ProductBreakdownCard(product = product, isAddon = false)
+                    }
                 }
 
                 // Contagem por adicional vendido

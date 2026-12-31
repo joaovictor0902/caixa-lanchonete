@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lanchonete.caixa.model.CartLineItem
 import com.lanchonete.caixa.model.CurrencyUtils
+import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.MenuItem
 import com.lanchonete.caixa.ui.theme.CaixaColors
 import java.text.Normalizer
@@ -140,17 +141,20 @@ private fun formatCentsPlain(cents: Long): String {
 @Composable
 fun PosScreen(viewModel: CaixaViewModel) {
     val activeLanches by viewModel.activeLanches.collectAsStateWithLifecycle()
+    val activeBebidas by viewModel.activeBebidas.collectAsStateWithLifecycle()
     val activeAddons by viewModel.activeAddons.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val cartItems by viewModel.cartItems.collectAsStateWithLifecycle()
     val cartTotalCents by viewModel.cartTotalCents.collectAsStateWithLifecycle()
-    val cartLanchesCount by viewModel.cartLanchesCount.collectAsStateWithLifecycle()
+    val cartOnlyLanchesCount by viewModel.cartOnlyLanchesCount.collectAsStateWithLifecycle()
+    val cartBebidasCount by viewModel.cartBebidasCount.collectAsStateWithLifecycle()
     val isSavingSale by viewModel.isSavingSale.collectAsStateWithLifecycle()
     val isAdvancePaidDraft by viewModel.isAdvancePaidDraft.collectAsStateWithLifecycle()
     val advancePaymentMethodDraft by viewModel.advancePaymentMethodDraft.collectAsStateWithLifecycle()
     val updateState by viewModel.updateUiState.collectAsStateWithLifecycle()
 
     val focusManager = LocalFocusManager.current
+    var selectedCategoryFilter by remember { mutableStateOf(0) } // 0 = Lanches, 1 = Bebidas, 2 = Todos
     var isComandaExpanded by remember { mutableStateOf(false) }
     var targetQuickAddonLineId by remember { mutableStateOf<String?>(null) }
     var addonSheetLineId by remember { mutableStateOf<String?>(null) }
@@ -158,8 +162,24 @@ fun PosScreen(viewModel: CaixaViewModel) {
     var showCheckoutSheet by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
-    val filteredLanches = remember(activeLanches, searchQuery) {
-        filterLanches(activeLanches, searchQuery)
+    val allSellableItems = remember(activeLanches, activeBebidas) {
+        activeLanches + activeBebidas
+    }
+
+    val baseListForFilter = remember(selectedCategoryFilter, activeLanches, activeBebidas, allSellableItems, searchQuery) {
+        if (searchQuery.isNotBlank()) {
+            allSellableItems
+        } else {
+            when (selectedCategoryFilter) {
+                1 -> activeBebidas
+                2 -> allSellableItems
+                else -> activeLanches
+            }
+        }
+    }
+
+    val filteredLanches = remember(baseListForFilter, searchQuery) {
+        filterLanches(baseListForFilter, searchQuery)
     }
 
     val countInCartByMenuId = remember(cartItems) {
@@ -178,15 +198,17 @@ fun PosScreen(viewModel: CaixaViewModel) {
             addonSheetLineId = null
             lancheIdToRemoveChoice = null
         } else {
-            val stillExists = cartItems.any { it.lineId == targetQuickAddonLineId }
+            val lancheLines = cartItems.filter { it.category == ItemCategory.LANCHE }
+            val stillExists = lancheLines.any { it.lineId == targetQuickAddonLineId }
             if (!stillExists) {
-                targetQuickAddonLineId = cartItems.last().lineId
+                targetQuickAddonLineId = lancheLines.lastOrNull()?.lineId
             }
         }
     }
 
     val targetQuickLine = remember(cartItems, targetQuickAddonLineId) {
-        cartItems.find { it.lineId == targetQuickAddonLineId } ?: cartItems.lastOrNull()
+        val lancheLines = cartItems.filter { it.category == ItemCategory.LANCHE }
+        lancheLines.find { it.lineId == targetQuickAddonLineId } ?: lancheLines.lastOrNull()
     }
 
     val addonSheetLine = remember(cartItems, addonSheetLineId) {
@@ -225,7 +247,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Caixa Lanchonete",
+                        text = "Wilson Lanches",
                         style = MaterialTheme.typography.titleLarge,
                         color = CaixaColors.BrandRed,
                         fontWeight = FontWeight.ExtraBold,
@@ -249,7 +271,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
                         Text(
-                            text = "Buscar por número (15) ou nome (bacon)...",
+                            text = "Buscar lanche, bebida ou número (ex: 15, coca)...",
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -284,10 +306,45 @@ fun PosScreen(viewModel: CaixaViewModel) {
                         unfocusedContainerColor = CaixaColors.AppBackground
                     )
                 )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val chips = listOf(
+                        Triple(0, "Lanches (${activeLanches.size})", CaixaColors.BrandRed),
+                        Triple(1, "Bebidas (${activeBebidas.size})", CaixaColors.BrandOrange),
+                        Triple(2, "Todos (${allSellableItems.size})", CaixaColors.InkPrimary)
+                    )
+                    items(chips) { (id, label, color) ->
+                        val selected = selectedCategoryFilter == id && searchQuery.isBlank()
+                        Surface(
+                            onClick = {
+                                selectedCategoryFilter = id
+                                if (searchQuery.isNotBlank()) viewModel.clearSearchQuery()
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) color else CaixaColors.AppBackground,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (selected) color else CaixaColors.OutlineWarm
+                            )
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) Color.White else CaixaColors.InkPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // Lista de lanches ativos (SEM fotos)
+        // Lista de produtos ativos (SEM fotos)
         Box(modifier = Modifier.weight(1f)) {
             if (filteredLanches.isEmpty()) {
                 Column(
@@ -617,10 +674,19 @@ fun PosScreen(viewModel: CaixaViewModel) {
                                 .weight(1f)
                                 .clickable { isComandaExpanded = !isComandaExpanded }
                         ) {
-                            val lanchesLabel = "$cartLanchesCount ${if (cartLanchesCount == 1) "lanche" else "lanches"}"
-                            val addonsLabel = if (totalAddonsInCart > 0) " • $totalAddonsInCart adic." else ""
+                            val parts = buildList {
+                                if (cartOnlyLanchesCount > 0) {
+                                    add("$cartOnlyLanchesCount ${if (cartOnlyLanchesCount == 1) "lanche" else "lanches"}")
+                                }
+                                if (cartBebidasCount > 0) {
+                                    add("$cartBebidasCount ${if (cartBebidasCount == 1) "bebida" else "bebidas"}")
+                                }
+                                if (totalAddonsInCart > 0) {
+                                    add("$totalAddonsInCart adic.")
+                                }
+                            }
                             Text(
-                                text = "$lanchesLabel$addonsLabel",
+                                text = parts.joinToString(" • ").ifEmpty { "Comanda atual" },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = CaixaColors.InkSecondary
                             )
@@ -1380,31 +1446,40 @@ private fun CartLineCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Controles: + Adicional e Stepper de quantidade
+            // Controles: + Adicional (apenas para lanches) e Stepper de quantidade
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                OutlinedButton(
-                    onClick = onOpenAddonPicker,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CaixaColors.BrandOrange),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AddCircle,
-                        contentDescription = null,
-                        tint = CaixaColors.BrandOrange,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
+                if (line.category == ItemCategory.LANCHE) {
+                    OutlinedButton(
+                        onClick = onOpenAddonPicker,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, CaixaColors.BrandOrange),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddCircle,
+                            contentDescription = null,
+                            tint = CaixaColors.BrandOrange,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "+ Adicional",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CaixaColors.BrandOrange,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
                     Text(
-                        text = "+ Adicional",
+                        text = "Bebida",
                         style = MaterialTheme.typography.labelMedium,
-                        color = CaixaColors.BrandOrange,
-                        fontWeight = FontWeight.Bold
+                        color = CaixaColors.InkSecondary,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 

@@ -53,7 +53,7 @@ class CaixaViewModel(
     private val appUpdater: AppUpdater? = null
 ) : ViewModel() {
 
-    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.1.0"
+    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.2.0"
 
     val allMenuItems: StateFlow<List<MenuItem>> = repository.observeAllMenuItems()
         .stateIn(
@@ -67,6 +67,18 @@ class CaixaViewModel(
             items
                 .filter { it.category == ItemCategory.LANCHE && it.isActive }
                 .sortedWith(compareBy<MenuItem>({ it.sortOrder }, { it.code.toIntOrNull() ?: Int.MAX_VALUE }, { it.code }, { it.name }))
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val activeBebidas: StateFlow<List<MenuItem>> = allMenuItems
+        .map { items ->
+            items
+                .filter { it.category == ItemCategory.BEBIDA && it.isActive }
+                .sortedWith(compareBy<MenuItem>({ it.sortOrder }, { it.code }, { it.name }))
         }
         .stateIn(
             scope = viewModelScope,
@@ -102,6 +114,22 @@ class CaixaViewModel(
 
     val cartLanchesCount: StateFlow<Int> = _cartItems
         .map { items -> items.sumOf { it.quantity } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = 0
+        )
+
+    val cartOnlyLanchesCount: StateFlow<Int> = _cartItems
+        .map { items -> items.filter { it.category == ItemCategory.LANCHE }.sumOf { it.quantity } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = 0
+        )
+
+    val cartBebidasCount: StateFlow<Int> = _cartItems
+        .map { items -> items.filter { it.category == ItemCategory.BEBIDA }.sumOf { it.quantity } }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -300,7 +328,8 @@ class CaixaViewModel(
             name = item.name,
             basePriceCents = item.priceCents,
             quantity = 1,
-            addons = emptyList()
+            addons = emptyList(),
+            category = item.category
         )
         _cartItems.update { current -> current + newLine }
     }
@@ -511,7 +540,7 @@ class CaixaViewModel(
         }
 
         return buildString {
-            appendLine("*Caixa Lanchonete — Relatório de Vendas*")
+            appendLine("*Wilson Lanches — Relatório de Vendas*")
             appendLine("Período: $periodDetail")
             appendLine()
             appendLine("*Resumo Geral*")
@@ -522,6 +551,7 @@ class CaixaViewModel(
             }
             appendLine("• Pedidos: ${summary.totalOrdersCount}")
             appendLine("• Lanches vendidos: ${summary.totalLanchesSold}")
+            appendLine("• Bebidas vendidas: ${summary.totalBebidasSold}")
             appendLine("• Adicionais vendidos: ${summary.totalAddonsSold}")
             appendLine()
             appendLine("*Contagem por Lanche Vendido*")
@@ -529,6 +559,16 @@ class CaixaViewModel(
                 appendLine("• Nenhum lanche vendido")
             } else {
                 summary.lanchesBreakdown.forEach { item ->
+                    val codeLabel = if (item.code.isNotBlank()) "[${item.code}] " else ""
+                    appendLine("• ${item.totalQuantitySold}x ${codeLabel}${item.name} — ${CurrencyUtils.formatBrl(item.totalRevenueCents)}")
+                }
+            }
+            appendLine()
+            appendLine("*Contagem por Bebida Vendida*")
+            if (summary.bebidasBreakdown.isEmpty()) {
+                appendLine("• Nenhuma bebida vendida")
+            } else {
+                summary.bebidasBreakdown.forEach { item ->
                     val codeLabel = if (item.code.isNotBlank()) "[${item.code}] " else ""
                     appendLine("• ${item.totalQuantitySold}x ${codeLabel}${item.name} — ${CurrencyUtils.formatBrl(item.totalRevenueCents)}")
                 }
@@ -570,7 +610,7 @@ class CaixaViewModel(
                     _userMessage.value = if (updated.isActive) {
                         "\"${updated.name}\" ativado no Caixa"
                     } else {
-                        "\"${updated.name}\" desativado"
+                        "\"${updated.name}\" inativado (aba Inativos)"
                     }
                 }
                 .onFailure {

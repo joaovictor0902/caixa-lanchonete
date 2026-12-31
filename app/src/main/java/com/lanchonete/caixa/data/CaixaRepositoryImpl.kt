@@ -35,8 +35,22 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
                 // Avoid overwriting if items already exist for any reason before the flag was saved.
                 if (dao.countMenuItems() == 0) {
                     dao.insertMenuItems(InitialMenuSeed.defaultItems().map { it.toEntity() })
+                    dao.putMeta(AppMetaEntity(key = META_SEED_V1_2_DONE, value = META_VALUE_DONE))
                 }
                 dao.putMeta(AppMetaEntity(key = META_INITIAL_SEED_DONE, value = META_VALUE_DONE))
+            }
+
+            val v12Done = dao.getMetaValue(META_SEED_V1_2_DONE) == META_VALUE_DONE
+            if (!v12Done) {
+                val existingKeys = dao.getAllMenuItemsOnce()
+                    .map { it.category to it.name.trim().lowercase() }
+                    .toSet()
+                val missing = InitialMenuSeed.v12ExpansionItems()
+                    .filter { (it.category.name to it.name.trim().lowercase()) !in existingKeys }
+                if (missing.isNotEmpty()) {
+                    dao.insertMenuItems(missing.map { it.toEntity() })
+                }
+                dao.putMeta(AppMetaEntity(key = META_SEED_V1_2_DONE, value = META_VALUE_DONE))
             }
         }
     }
@@ -54,6 +68,7 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
             dao.deleteAllMenuItems()
             dao.insertMenuItems(InitialMenuSeed.defaultItems().map { it.toEntity() })
             dao.putMeta(AppMetaEntity(key = META_INITIAL_SEED_DONE, value = META_VALUE_DONE))
+            dao.putMeta(AppMetaEntity(key = META_SEED_V1_2_DONE, value = META_VALUE_DONE))
         }
     }
 
@@ -64,7 +79,7 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
         isAdvancePayment: Boolean
     ): Long {
         require(cartItems.isNotEmpty()) { "O pedido não pode estar vazio." }
-        require(cartItems.all { it.quantity > 0 }) { "Quantidade de lanche inválida." }
+        require(cartItems.all { it.quantity > 0 }) { "Quantidade de item inválida." }
         require(cartItems.all { line -> line.addons.all { it.quantity > 0 } }) {
             "Quantidade de adicional inválida."
         }
@@ -96,7 +111,7 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
                             menuItemId = item.menuItemId,
                             code = item.code,
                             name = item.name,
-                            category = ItemCategory.LANCHE.name,
+                            category = item.category.name,
                             unitPriceCents = item.basePriceCents,
                             quantity = item.quantity,
                             parentLineKey = item.lineId,
@@ -145,6 +160,7 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
 
     private companion object {
         const val META_INITIAL_SEED_DONE = "initial_seed_done"
+        const val META_SEED_V1_2_DONE = "seed_v1_2_done"
         const val META_VALUE_DONE = "1"
     }
 }

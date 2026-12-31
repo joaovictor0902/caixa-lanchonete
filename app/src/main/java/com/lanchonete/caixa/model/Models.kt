@@ -7,6 +7,7 @@ import java.util.Locale
 
 enum class ItemCategory {
     LANCHE,
+    BEBIDA,
     ADICIONAL
 }
 
@@ -38,7 +39,8 @@ data class CartLineItem(
     val name: String,
     val basePriceCents: Long,
     val quantity: Int = 1,
-    val addons: List<SelectedAddon> = emptyList()
+    val addons: List<SelectedAddon> = emptyList(),
+    val category: ItemCategory = ItemCategory.LANCHE
 ) {
     val addonsPerUnitCents: Long
         get() = addons.sumOf { it.subtotalCents }
@@ -93,8 +95,10 @@ data class SalesSummary(
     val pendingOrdersCount: Int = 0,
     val advancePaidOrdersCount: Int = 0,
     val totalLanchesSold: Int,
+    val totalBebidasSold: Int = 0,
     val totalAddonsSold: Int,
     val lanchesBreakdown: List<ProductSalesCount>,
+    val bebidasBreakdown: List<ProductSalesCount> = emptyList(),
     val addonsBreakdown: List<ProductSalesCount>,
     val orders: List<SaleOrderWithLines>
 )
@@ -200,10 +204,28 @@ object CurrencyUtils {
 
     fun summarizeOrders(orders: List<SaleOrderWithLines>): SalesSummary {
         val allLines = orders.flatMap { it.lines }
-        val lancheLines = allLines.filter { !it.isAddon }
-        val addonLines = allLines.filter { it.isAddon }
+        val lancheLines = allLines.filter { !it.isAddon && it.category == ItemCategory.LANCHE }
+        val bebidaLines = allLines.filter { !it.isAddon && it.category == ItemCategory.BEBIDA }
+        val addonLines = allLines.filter { it.isAddon || it.category == ItemCategory.ADICIONAL }
 
         val lanchesBreakdown = lancheLines
+            .groupBy { it.code to it.name }
+            .map { (key, lines) ->
+                ProductSalesCount(
+                    name = key.second,
+                    code = key.first,
+                    isAddon = false,
+                    totalQuantitySold = lines.sumOf { it.quantity },
+                    totalRevenueCents = lines.sumOf { it.subtotalCents }
+                )
+            }
+            .sortedWith(
+                compareByDescending<ProductSalesCount> { it.totalQuantitySold }
+                    .thenByDescending { it.totalRevenueCents }
+                    .thenBy { it.code }
+            )
+
+        val bebidasBreakdown = bebidaLines
             .groupBy { it.code to it.name }
             .map { (key, lines) ->
                 ProductSalesCount(
@@ -252,8 +274,10 @@ object CurrencyUtils {
             pendingOrdersCount = pendingOrdersCount,
             advancePaidOrdersCount = advancePaidOrdersCount,
             totalLanchesSold = lancheLines.sumOf { it.quantity },
+            totalBebidasSold = bebidaLines.sumOf { it.quantity },
             totalAddonsSold = addonLines.sumOf { it.quantity },
             lanchesBreakdown = lanchesBreakdown,
+            bebidasBreakdown = bebidasBreakdown,
             addonsBreakdown = addonsBreakdown,
             orders = orders
         )

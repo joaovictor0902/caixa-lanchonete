@@ -319,7 +319,7 @@ private fun AppUpdateDialog(
                 text = {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Para atualizar o Caixa Lanchonete, permita 'Instalar apps desconhecidos' para este app e volte aqui.",
+                            text = "Para atualizar o Wilson Lanches, permita 'Instalar apps desconhecidos' para este app e volte aqui.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = CaixaColors.InkPrimary
                         )
