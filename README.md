@@ -2,19 +2,26 @@
 
 Aplicativo Android nativo (Kotlin + Jetpack Compose Material 3 + Room SQLite) **offline-first** para o caixa do **Wilson Lanches**, com operação local completa (sem fotos nos produtos — apenas número, nome, ingredientes e valor em `R$`) e **verificação/atualização direta dentro do aplicativo** quando houver internet.
 
-## Download do APK (v1.2.0)
+## Download do APK (v1.3.0)
 
 - **Download direto:** [CaixaLanchonete.apk](https://github.com/joaovictor0902/caixa-lanchonete/raw/main/releases/CaixaLanchonete.apk)
-- **Página da Release:** [v1.2.0](https://github.com/joaovictor0902/caixa-lanchonete/releases/tag/v1.2.0)
-- **Tamanho:** 1,5 MB (`1.549.218` bytes — otimizado com R8)
-- **SHA-256:** `4791c8410b43273588b126c2d235e0beea26db936c4d871d30377ea8cf2c93d9`
-- **Versão:** `1.2.0` (`versionCode = 3`) — mantém o mesmo certificado de assinatura das versões `1.0.0` e `1.1.0`, preservando todas as vendas e preços ao atualizar por cima.
+- **Página da Release:** [v1.3.0](https://github.com/joaovictor0902/caixa-lanchonete/releases/tag/v1.3.0)
+- **Tamanho:** 1,6 MB (`1.598.368` bytes — otimizado com R8)
+- **SHA-256:** `aba5c116a5f56abbbe95c91e43840bc57d048ec2dd64c5a000723fa272928e1e`
+- **Versão:** `1.3.0` (`versionCode = 4`) — mantém o mesmo certificado de assinatura das versões `1.0.0`, `1.1.0` e `1.2.0`, preservando todas as vendas e preços ao atualizar por cima (migração automática do banco v2 → v3).
 
 ### Como instalar / atualizar no celular Android (7.0+)
-- **Quem já está na `v1.1.0`:** basta abrir o aplicativo com internet e confirmar **`Atualizar agora`** no aviso automático na tela inicial (ou tocar em **`v1.1.0 • Atualizar`** no topo do Caixa).
+- **Quem já está na `v1.1.0` ou `v1.2.0`:** basta abrir o aplicativo com internet e confirmar **`Atualizar agora`** no aviso automático na tela inicial (ou tocar em **`v1.2.0 • Atualizar`** no topo do Caixa).
 - **Instalação manual:** baixe o arquivo `CaixaLanchonete.apk` pelo link acima, abra no gerenciador de arquivos e permita a instalação desta fonte se o Android solicitar.
 
 ---
+
+## Novidades da v1.3.0
+
+- **Dividir a Conta e Pagamento Parcial na mesma comanda** diretamente pelo botão **`Dividir`** na barra do carrinho ou pela opção **`Dividir / Parcial`** no fechamento.
+- **Três modos para calcular cada parte:** divisão igual por número de pessoas (`2` a `20`, com ajuste automático do restante), seleção **por itens consumidos** (unidade por unidade) ou **valor livre**, além de atalho **`Restante`**, identificação opcional (`Pessoa N`) e calculadora de **troco** para dinheiro.
+- **Pagamentos parciais persistidos na aba Vendas:** pedidos em aberto mostram barra de progresso, badge **`PARCIAL • FALTA ...`**, lista de **`Pagamentos registrados`** e botões **`+ Pagar Parcial`** e **`Quitar`**.
+- **Resumo financeiro atualizado:** faixa **Recebido / Falta receber** e relatório compartilhável (WhatsApp) passam a contabilizar corretamente valores já recebidos em pedidos parciais e o saldo restante até quitar.
 
 ## Novidades da v1.2.0
 
@@ -35,14 +42,14 @@ Aplicativo Android nativo (Kotlin + Jetpack Compose Material 3 + Room SQLite) **
 - Filtros rápidos **`Lanches`**, **`Bebidas`** e **`Todos`**.
 - Controles **`- qty +`** direto no card (com seletor **"Remover qual ...?"** se houver variações com adicionais diferentes) e botão **`Remover`** na faixa rápida de adicionais.
 - Adicionais rápidos (1 toque para o último lanche) ou botão **`+ Adicional`** em cada lanche da comanda (oculto automaticamente nas bebidas).
-- Opção **`Marcar como Pago (Adiantado)`** com seleção rápida (`PIX`, `Dinheiro`, `Cartão`) e fechamento com situação (**`Pago agora`**, **`Pago adiantado`**, **`Pendente`**) e calculadora opcional de **troco**.
-- Verificação automática e manual de atualizações no cabeçalho (**`v1.2.0 • Atualizar`**).
+- Botão **`Dividir`** na barra do carrinho e fechamento em grade 2×2 (**`Pago agora`**, **`Dividir / Parcial`**, **`Pago adiantado`**, **`Pendente`**), com divisão igual, seleção por itens consumidos, valor livre e calculadora opcional de **troco**.
+- Verificação automática e manual de atualizações no cabeçalho (**`v1.3.0 • Atualizar`**).
 
 ### 2. Vendas
 - Filtro por período: **Hoje**, **Ontem** ou **Tudo**.
-- Resumo compacto com **Faturamento**, **Pedidos**, **Lanches**, **Bebidas** e **Adicionais**, além da faixa **Recebido vs Pendente**.
+- Resumo compacto com **Faturamento**, **Pedidos**, **Lanches**, **Bebidas** e **Adicionais**, além da faixa **Recebido vs Falta receber** (incluindo valores parciais).
 - Contagem detalhada separada por **Lanche Vendido**, **Bebida Vendida** e **Adicional Vendido**.
-- Histórico completo com badges **`PAGO`**, **`PAGO ADIANTADO`** e **`PENDENTE`**, botão **`Marcar como Pago`** nos pedidos pendentes, estorno/exclusão de pedido, compartilhamento do resumo (WhatsApp) e opção de zerar o período com confirmação dupla.
+- Histórico completo com badges **`PAGO`**, **`PAGO (Nx DIVIDIDO)`**, **`PAGO ADIANTADO`**, **`PARCIAL • FALTA ...`** e **`PENDENTE`**, histórico de **`Pagamentos registrados`**, botões **`+ Pagar Parcial`** e **`Quitar`** nos pedidos em aberto, estorno/exclusão de pedido, compartilhamento do resumo (WhatsApp) e opção de zerar o período com confirmação dupla.
 
 ### 3. Cardápio
 - Busca rápida em todos os produtos (ativos e inativos) e filtros **`Lanches`**, **`Bebidas`**, **`Adicionais`** e **`Inativos`**.

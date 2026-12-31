@@ -52,14 +52,29 @@ interface CaixaDao {
     )
     fun observeOrdersInRange(startMillis: Long, endMillis: Long): Flow<List<OrderWithLinesRelation>>
 
+    @Query("SELECT * FROM sale_orders WHERE id = :orderId LIMIT 1")
+    suspend fun getOrderById(orderId: Long): SaleOrderEntity?
+
     @Insert
     suspend fun insertOrder(order: SaleOrderEntity): Long
 
     @Insert
     suspend fun insertOrderLines(lines: List<SaleOrderLineEntity>)
 
+    @Insert
+    suspend fun insertOrderPayment(payment: SaleOrderPaymentEntity): Long
+
+    @Insert
+    suspend fun insertOrderPayments(payments: List<SaleOrderPaymentEntity>)
+
+    @Query("SELECT * FROM sale_order_payments WHERE orderId = :orderId ORDER BY paidAtMillis ASC, id ASC")
+    suspend fun getPaymentsForOrder(orderId: Long): List<SaleOrderPaymentEntity>
+
     @Query("UPDATE sale_orders SET isPaid = :isPaid, paymentMethod = :paymentMethod WHERE id = :orderId")
     suspend fun updateOrderPaidStatus(orderId: Long, isPaid: Boolean, paymentMethod: String)
+
+    @Query("UPDATE sale_orders SET isPaid = :isPaid, paidAmountCents = :paidAmountCents, paymentMethod = :paymentMethod WHERE id = :orderId")
+    suspend fun updateOrderPaymentProgress(orderId: Long, isPaid: Boolean, paidAmountCents: Long, paymentMethod: String)
 
     @Query("DELETE FROM sale_orders WHERE id = :orderId")
     suspend fun deleteOrderById(orderId: Long)

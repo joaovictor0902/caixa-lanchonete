@@ -3,6 +3,8 @@ package com.lanchonete.caixa.data
 import androidx.room.withTransaction
 import com.lanchonete.caixa.model.CaixaRepository
 import com.lanchonete.caixa.model.CartLineItem
+import com.lanchonete.caixa.model.CurrencyUtils
+import com.lanchonete.caixa.model.DraftPayment
 import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.MenuItem
 import com.lanchonete.caixa.model.SaleOrderWithLines
@@ -76,32 +78,55 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
         cartItems: List<CartLineItem>,
         paymentMethod: String,
         isPaid: Boolean,
-        isAdvancePayment: Boolean
+        isAdvancePayment: Boolean,
+        initialPayments: List<DraftPayment>
     ): Long {
         require(cartItems.isNotEmpty()) { "O pedido não pode estar vazio." }
         require(cartItems.all { it.quantity > 0 }) { "Quantidade de item inválida." }
         require(cartItems.all { line -> line.addons.all { it.quantity > 0 } }) {
             "Quantidade de adicional inválida."
         }
-
-        val normalizedPayment = if (!isPaid) {
-            paymentMethod.trim().ifEmpty { "A pagar" }
-        } else {
-            paymentMethod.trim().ifEmpty { "Dinheiro" }
+        require(initialPayments.all { it.amountCents > 0L }) {
+            "O valor de cada pagamento deve ser maior que zero."
         }
-        val normalizedAdvance = isPaid && isAdvancePayment
 
         return db.withTransaction {
             val totalCents = cartItems.sumOf { it.lineTotalCents }
-            val orderId = dao.insertOrder(
+            val now = System.currentTimeMillis()
+            val orderEntity: SaleOrderEntity = if (initialPayments.isNotEmpty()) {
+                val clampedPaid = initialPayments.sumOf { it.amountCents }.coerceIn(0L, totalCents)
+                val finalIsPaid = clampedPaid >= totalCents
+                val finalAdvance = finalIsPaid && isAdvancePayment
+                val summaryMethod = CurrencyUtils.formatPaymentSummaryLabel(
+                    initialPayments.map { it.paymentMethod },
+                    isFullyPaid = finalIsPaid
+                )
                 SaleOrderEntity(
-                    createdAtMillis = System.currentTimeMillis(),
+                    createdAtMillis = now,
+                    totalCents = totalCents,
+                    paymentMethod = summaryMethod,
+                    isPaid = finalIsPaid,
+                    isAdvancePayment = finalAdvance,
+                    paidAmountCents = clampedPaid
+                )
+            } else {
+                val normalizedPayment = if (!isPaid) {
+                    paymentMethod.trim().ifEmpty { "A pagar" }
+                } else {
+                    paymentMethod.trim().ifEmpty { "Dinheiro" }
+                }
+                val normalizedAdvance = isPaid && isAdvancePayment
+                SaleOrderEntity(
+                    createdAtMillis = now,
                     totalCents = totalCents,
                     paymentMethod = normalizedPayment,
                     isPaid = isPaid,
-                    isAdvancePayment = normalizedAdvance
+                    isAdvancePayment = normalizedAdvance,
+                    paidAmountCents = if (isPaid) totalCents else 0L
                 )
-            )
+            }
+
+            val orderId = dao.insertOrder(orderEntity)
 
             val lines = buildList {
                 cartItems.forEach { item ->
@@ -137,17 +162,119 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
             }
 
             dao.insertOrderLines(lines)
+
+            if (initialPayments.isNotEmpty()) {
+                var remainingBudget = totalCents
+                val paymentEntities = buildList {
+                    initialPayments.forEachIndexed { idx, p ->
+                        if (remainingBudget <= 0L) return@forEachIndexed
+                        val applied = p.amountCents.coerceAtMost(remainingBudget)
+                        remainingBudget -= applied
+                        add(
+                            SaleOrderPaymentEntity(
+                                orderId = orderId,
+                                amountCents = applied,
+                                paymentMethod = p.paymentMethod.trim().ifEmpty { "Dinheiro" },
+                                note = p.note.trim(),
+                                paidAtMillis = now + idx
+                            )
+                        )
+                    }
+                }
+                if (paymentEntities.isNotEmpty()) {
+                    dao.insertOrderPayments(paymentEntities)
+                }
+            }
+
             orderId
         }
     }
 
+    override suspend fun addPartialPayment(
+        orderId: Long,
+        amountCents: Long,
+        paymentMethod: String,
+        note: String
+    ) {
+        require(amountCents > 0L) { "O valor do pagamento parcial deve ser maior que zero." }
+
+        db.withTransaction {
+            val order = dao.getOrderById(orderId) ?: return@withTransaction
+            if (order.isPaid) return@withTransaction
+
+            val currentPaid = order.paidAmountCents.coerceIn(0L, order.totalCents)
+            val remaining = (order.totalCents - currentPaid).coerceAtLeast(0L)
+            if (remaining <= 0L) return@withTransaction
+
+            val applied = amountCents.coerceAtMost(remaining)
+            val cleanMethod = paymentMethod.trim().ifEmpty { "Dinheiro" }
+
+            dao.insertOrderPayment(
+                SaleOrderPaymentEntity(
+                    orderId = orderId,
+                    amountCents = applied,
+                    paymentMethod = cleanMethod,
+                    note = note.trim(),
+                    paidAtMillis = System.currentTimeMillis()
+                )
+            )
+
+            val allPayments = dao.getPaymentsForOrder(orderId)
+            val newPaid = (currentPaid + applied).coerceAtMost(order.totalCents)
+            val nowPaid = newPaid >= order.totalCents
+            val summaryMethod = CurrencyUtils.formatPaymentSummaryLabel(
+                allPayments.map { it.paymentMethod },
+                isFullyPaid = nowPaid
+            )
+
+            dao.updateOrderPaymentProgress(
+                orderId = orderId,
+                isPaid = nowPaid,
+                paidAmountCents = newPaid,
+                paymentMethod = summaryMethod
+            )
+        }
+    }
+
     override suspend fun markOrderPaid(orderId: Long, paymentMethod: String) {
-        val normalizedPayment = paymentMethod.trim().ifEmpty { "Dinheiro" }
-        dao.updateOrderPaidStatus(
-            orderId = orderId,
-            isPaid = true,
-            paymentMethod = normalizedPayment
-        )
+        db.withTransaction {
+            val order = dao.getOrderById(orderId) ?: return@withTransaction
+            if (order.isPaid) return@withTransaction
+
+            val cleanMethod = paymentMethod.trim().ifEmpty { "Dinheiro" }
+            val existingPayments = dao.getPaymentsForOrder(orderId)
+            val currentPaid = order.paidAmountCents.coerceIn(0L, order.totalCents)
+            val remaining = (order.totalCents - currentPaid).coerceAtLeast(0L)
+
+            if (existingPayments.isNotEmpty() && remaining > 0L) {
+                dao.insertOrderPayment(
+                    SaleOrderPaymentEntity(
+                        orderId = orderId,
+                        amountCents = remaining,
+                        paymentMethod = cleanMethod,
+                        note = "Restante",
+                        paidAtMillis = System.currentTimeMillis()
+                    )
+                )
+                val summaryMethod = CurrencyUtils.formatPaymentSummaryLabel(
+                    existingPayments.map { it.paymentMethod } + cleanMethod,
+                    isFullyPaid = true
+                )
+                dao.updateOrderPaymentProgress(
+                    orderId = orderId,
+                    isPaid = true,
+                    paidAmountCents = order.totalCents,
+                    paymentMethod = summaryMethod
+                )
+            } else {
+                dao.updateOrderPaymentProgress(
+                    orderId = orderId,
+                    isPaid = true,
+                    paidAmountCents = order.totalCents,
+                    paymentMethod = cleanMethod
+                )
+            }
+        }
     }
 
     override suspend fun deleteOrder(orderId: Long) {

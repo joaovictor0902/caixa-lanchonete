@@ -6,6 +6,7 @@ import com.lanchonete.caixa.model.CurrencyUtils
 import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.SaleOrderLine
 import com.lanchonete.caixa.model.SaleOrderWithLines
+import com.lanchonete.caixa.model.SalePayment
 import com.lanchonete.caixa.model.SelectedAddon
 import com.lanchonete.caixa.update.AppUpdater
 import org.junit.Assert.assertEquals
@@ -506,5 +507,261 @@ class CaixaLogicTest {
         assertEquals(1600L, summary.bebidasBreakdown[0].totalRevenueCents)
         assertEquals("Suco de Laranja (Água 500ml)", summary.bebidasBreakdown[1].name)
         assertEquals(1000L, summary.bebidasBreakdown[1].totalRevenueCents)
+    }
+
+    @Test
+    fun splitIntoEqualShares_exactRemaindersAndEdgeCases() {
+        assertEquals(listOf(3000L, 3000L, 3000L), CurrencyUtils.splitIntoEqualShares(9000L, 3))
+        assertEquals(listOf(3033L, 3033L, 3034L), CurrencyUtils.splitIntoEqualShares(9100L, 3))
+        assertEquals(9100L, CurrencyUtils.splitIntoEqualShares(9100L, 3).sum())
+        assertEquals(listOf(3333L, 3334L, 3334L), CurrencyUtils.splitIntoEqualShares(10001L, 3))
+        assertEquals(10001L, CurrencyUtils.splitIntoEqualShares(10001L, 3).sum())
+        assertEquals(emptyList<Long>(), CurrencyUtils.splitIntoEqualShares(9100L, 0))
+        assertEquals(emptyList<Long>(), CurrencyUtils.splitIntoEqualShares(9100L, -2))
+        assertEquals(listOf(9100L), CurrencyUtils.splitIntoEqualShares(9100L, 1))
+        assertEquals(listOf(0L, 0L, 0L), CurrencyUtils.splitIntoEqualShares(0L, 3))
+        assertEquals(listOf(0L, 0L), CurrencyUtils.splitIntoEqualShares(-100L, 2))
+    }
+
+    @Test
+    fun nextEqualShareCents_sequentialProgressionRecalibrationAndZeroRemaining() {
+        val share1 = CurrencyUtils.nextEqualShareCents(remainingCents = 9100L, remainingPeopleCount = 3)
+        assertEquals(3033L, share1)
+        val remainingAfter1 = 9100L - share1
+        assertEquals(6067L, remainingAfter1)
+
+        val share2 = CurrencyUtils.nextEqualShareCents(remainingCents = remainingAfter1, remainingPeopleCount = 2)
+        assertEquals(3033L, share2)
+        val remainingAfter2 = remainingAfter1 - share2
+        assertEquals(3034L, remainingAfter2)
+
+        val share3 = CurrencyUtils.nextEqualShareCents(remainingCents = remainingAfter2, remainingPeopleCount = 1)
+        assertEquals(3034L, share3)
+        assertEquals(0L, remainingAfter2 - share3)
+
+        // Recalibrates after a custom partial payment
+        val customFirstPayment = 2000L
+        val remainingAfterCustom = 9100L - customFirstPayment
+        assertEquals(3550L, CurrencyUtils.nextEqualShareCents(remainingAfterCustom, 2))
+        assertEquals(3550L, CurrencyUtils.nextEqualShareCents(remainingAfterCustom - 3550L, 1))
+
+        // Edge cases
+        assertEquals(0L, CurrencyUtils.nextEqualShareCents(remainingCents = 0L, remainingPeopleCount = 3))
+        assertEquals(0L, CurrencyUtils.nextEqualShareCents(remainingCents = -50L, remainingPeopleCount = 2))
+        assertEquals(1500L, CurrencyUtils.nextEqualShareCents(remainingCents = 1500L, remainingPeopleCount = 0))
+    }
+
+    @Test
+    fun formatPaymentSummaryLabel_coversEmptyPartialSplitAndSingleCases() {
+        assertEquals("Dinheiro", CurrencyUtils.formatPaymentSummaryLabel(emptyList(), isFullyPaid = true))
+        assertEquals("A pagar", CurrencyUtils.formatPaymentSummaryLabel(emptyList(), isFullyPaid = false))
+        assertEquals("Dinheiro", CurrencyUtils.formatPaymentSummaryLabel(listOf("", "   "), isFullyPaid = true))
+        assertEquals("A pagar", CurrencyUtils.formatPaymentSummaryLabel(listOf("", "   "), isFullyPaid = false))
+
+        assertEquals("Parcial (PIX)", CurrencyUtils.formatPaymentSummaryLabel(listOf("PIX"), isFullyPaid = false))
+        assertEquals(
+            "Parcial (PIX + Dinheiro)",
+            CurrencyUtils.formatPaymentSummaryLabel(listOf("PIX", "Dinheiro"), isFullyPaid = false)
+        )
+        assertEquals(
+            "Parcial (PIX)",
+            CurrencyUtils.formatPaymentSummaryLabel(listOf("PIX", " PIX "), isFullyPaid = false)
+        )
+
+        assertEquals(
+            "Dividido (PIX + Cartão)",
+            CurrencyUtils.formatPaymentSummaryLabel(listOf("PIX", "Cartão"), isFullyPaid = true)
+        )
+        assertEquals(
+            "Dividido (PIX)",
+            CurrencyUtils.formatPaymentSummaryLabel(listOf("PIX", "PIX"), isFullyPaid = true)
+        )
+        assertEquals("PIX", CurrencyUtils.formatPaymentSummaryLabel(listOf("PIX"), isFullyPaid = true))
+    }
+
+    @Test
+    fun saleOrderPartialProperties_andSummarizeOrders_withMixedStatuses() {
+        val overpaidUnflagged = SaleOrderWithLines(
+            orderId = 1L,
+            createdAtMillis = 1_000L,
+            totalCents = 3000L,
+            paymentMethod = "Parcial (PIX)",
+            lines = emptyList(),
+            isPaid = false,
+            paidAmountCents = 4500L
+        )
+        assertEquals(3000L, overpaidUnflagged.effectivePaidCents)
+        assertEquals(0L, overpaidUnflagged.remainingCents)
+        assertFalse(overpaidUnflagged.isPartiallyPaid)
+
+        val negativePaid = SaleOrderWithLines(
+            orderId = 2L,
+            createdAtMillis = 2_000L,
+            totalCents = 3000L,
+            paymentMethod = "A pagar",
+            lines = emptyList(),
+            isPaid = false,
+            paidAmountCents = -500L
+        )
+        assertEquals(0L, negativePaid.effectivePaidCents)
+        assertEquals(3000L, negativePaid.remainingCents)
+        assertFalse(negativePaid.isPartiallyPaid)
+
+        val paidWithStaleZero = SaleOrderWithLines(
+            orderId = 3L,
+            createdAtMillis = 3_000L,
+            totalCents = 3000L,
+            paymentMethod = "Dinheiro",
+            lines = emptyList(),
+            isPaid = true,
+            paidAmountCents = 0L
+        )
+        assertEquals(3000L, paidWithStaleZero.effectivePaidCents)
+        assertEquals(0L, paidWithStaleZero.remainingCents)
+        assertFalse(paidWithStaleZero.isPartiallyPaid)
+
+        val fullPaid = SaleOrderWithLines(
+            orderId = 10L,
+            createdAtMillis = 10_000L,
+            totalCents = 2800L,
+            paymentMethod = "Dinheiro",
+            lines = listOf(
+                SaleOrderLine(1L, 10L, 15L, "15", "X Bacon", ItemCategory.LANCHE, 2800L, 1, "m1", false)
+            ),
+            isPaid = true,
+            isAdvancePayment = false,
+            paidAmountCents = 2800L
+        )
+        val advancePaid = SaleOrderWithLines(
+            orderId = 11L,
+            createdAtMillis = 11_000L,
+            totalCents = 3500L,
+            paymentMethod = "PIX",
+            lines = listOf(
+                SaleOrderLine(2L, 11L, 16L, "16", "X Tudo", ItemCategory.LANCHE, 3500L, 1, "m2", false)
+            ),
+            isPaid = true,
+            isAdvancePayment = true,
+            paidAmountCents = 3500L
+        )
+        val partiallyPaid = SaleOrderWithLines(
+            orderId = 12L,
+            createdAtMillis = 12_000L,
+            totalCents = 9100L,
+            paymentMethod = "Parcial (PIX)",
+            lines = listOf(
+                SaleOrderLine(3L, 12L, 15L, "15", "X Bacon", ItemCategory.LANCHE, 2800L, 1, "m3", false),
+                SaleOrderLine(4L, 12L, 16L, "16", "X Tudo", ItemCategory.LANCHE, 3500L, 1, "m4", false),
+                SaleOrderLine(5L, 12L, 13L, "13", "X Calabresa", ItemCategory.LANCHE, 2800L, 1, "m5", false)
+            ),
+            isPaid = false,
+            isAdvancePayment = false,
+            paidAmountCents = 3033L,
+            payments = listOf(
+                SalePayment(id = 1L, orderId = 12L, amountCents = 3033L, paymentMethod = "PIX", note = "Pessoa 1", paidAtMillis = 12_001L)
+            )
+        )
+        assertTrue(partiallyPaid.isPartiallyPaid)
+        assertEquals(3033L, partiallyPaid.effectivePaidCents)
+        assertEquals(6067L, partiallyPaid.remainingCents)
+
+        val pendingZeroPaid = SaleOrderWithLines(
+            orderId = 13L,
+            createdAtMillis = 13_000L,
+            totalCents = 2200L,
+            paymentMethod = "A pagar",
+            lines = listOf(
+                SaleOrderLine(6L, 13L, 4L, "04", "X Egg", ItemCategory.LANCHE, 2200L, 1, "m6", false)
+            ),
+            isPaid = false,
+            isAdvancePayment = false,
+            paidAmountCents = 0L
+        )
+        assertFalse(pendingZeroPaid.isPartiallyPaid)
+
+        val summary = CurrencyUtils.summarizeOrders(
+            listOf(fullPaid, advancePaid, partiallyPaid, pendingZeroPaid)
+        )
+
+        assertEquals(17600L, summary.totalRevenueCents)
+        assertEquals(9333L, summary.paidRevenueCents)
+        assertEquals(8267L, summary.pendingRevenueCents)
+        assertEquals(summary.totalRevenueCents, summary.paidRevenueCents + summary.pendingRevenueCents)
+        assertEquals(4, summary.totalOrdersCount)
+        assertEquals(2, summary.paidOrdersCount)
+        assertEquals(2, summary.pendingOrdersCount)
+        assertEquals(1, summary.partiallyPaidOrdersCount)
+        assertEquals(1, summary.advancePaidOrdersCount)
+    }
+
+    @Test
+    fun partialPaymentsSimulation_accumulatesCapsOverpaymentAndMarksPaid() {
+        var order = SaleOrderWithLines(
+            orderId = 42L,
+            createdAtMillis = 1_000L,
+            totalCents = 9100L,
+            paymentMethod = "A pagar",
+            lines = emptyList(),
+            isPaid = false,
+            paidAmountCents = 0L,
+            payments = emptyList()
+        )
+
+        fun applyPayment(amountCents: Long, method: String, note: String, timestamp: Long) {
+            if (order.isPaid || amountCents <= 0L) return
+            val remaining = order.remainingCents
+            if (remaining <= 0L) return
+            val applied = amountCents.coerceAtMost(remaining)
+            val updatedPayments = order.payments + SalePayment(
+                id = (order.payments.size + 1).toLong(),
+                orderId = order.orderId,
+                amountCents = applied,
+                paymentMethod = method.trim().ifEmpty { "Dinheiro" },
+                note = note.trim(),
+                paidAtMillis = timestamp
+            )
+            val newPaid = (order.effectivePaidCents + applied).coerceAtMost(order.totalCents)
+            val nowPaid = newPaid >= order.totalCents
+            val summaryLabel = CurrencyUtils.formatPaymentSummaryLabel(
+                updatedPayments.map { it.paymentMethod },
+                isFullyPaid = nowPaid
+            )
+            order = order.copy(
+                paidAmountCents = newPaid,
+                isPaid = nowPaid,
+                paymentMethod = summaryLabel,
+                payments = updatedPayments
+            )
+        }
+
+        applyPayment(3033L, "PIX", "Pessoa 1", 1_001L)
+        assertFalse(order.isPaid)
+        assertTrue(order.isPartiallyPaid)
+        assertEquals(3033L, order.effectivePaidCents)
+        assertEquals(6067L, order.remainingCents)
+        assertEquals("Parcial (PIX)", order.paymentMethod)
+
+        applyPayment(3033L, "Dinheiro", "Pessoa 2", 1_002L)
+        assertFalse(order.isPaid)
+        assertTrue(order.isPartiallyPaid)
+        assertEquals(6066L, order.effectivePaidCents)
+        assertEquals(3034L, order.remainingCents)
+        assertEquals("Parcial (PIX + Dinheiro)", order.paymentMethod)
+
+        // Overpayment attempt should be capped to remainingCents (3034L)
+        applyPayment(5000L, "Cartão", "Pessoa 3", 1_003L)
+        assertTrue(order.isPaid)
+        assertFalse(order.isPartiallyPaid)
+        assertEquals(9100L, order.effectivePaidCents)
+        assertEquals(0L, order.remainingCents)
+        assertEquals(3, order.payments.size)
+        assertEquals(3034L, order.payments.last().amountCents)
+        assertEquals(9100L, order.payments.sumOf { it.amountCents })
+        assertEquals("Dividido (PIX + Dinheiro + Cartão)", order.paymentMethod)
+
+        // Subsequent payment after order is already paid is ignored
+        applyPayment(1000L, "Dinheiro", "Extra", 1_004L)
+        assertEquals(3, order.payments.size)
+        assertEquals(9100L, order.effectivePaidCents)
     }
 }

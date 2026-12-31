@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.lanchonete.caixa.model.CaixaRepository
 import com.lanchonete.caixa.model.CartLineItem
 import com.lanchonete.caixa.model.CurrencyUtils
+import com.lanchonete.caixa.model.DraftPayment
 import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.MenuItem
 import com.lanchonete.caixa.model.SalesSummary
@@ -53,7 +54,7 @@ class CaixaViewModel(
     private val appUpdater: AppUpdater? = null
 ) : ViewModel() {
 
-    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.2.0"
+    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.3.0"
 
     val allMenuItems: StateFlow<List<MenuItem>> = repository.observeAllMenuItems()
         .stateIn(
@@ -447,30 +448,61 @@ class CaixaViewModel(
         paymentMethod: String,
         isPaid: Boolean = true,
         isAdvancePayment: Boolean = false,
+        initialPayments: List<DraftPayment> = emptyList(),
         onSuccess: () -> Unit = {}
     ) {
         val snapshot = _cartItems.value
         if (snapshot.isEmpty() || _isSavingSale.value) return
         val totalCents = snapshot.sumOf { it.lineTotalCents }
-        val effectiveAdvance = isPaid && isAdvancePayment
 
         viewModelScope.launch {
             _isSavingSale.value = true
             try {
-                repository.recordSale(
-                    cartItems = snapshot,
-                    paymentMethod = paymentMethod,
-                    isPaid = isPaid,
-                    isAdvancePayment = effectiveAdvance
-                )
-                _cartItems.value = emptyList()
-                _isAdvancePaidDraft.value = false
-                _searchQuery.value = ""
-                val formattedTotal = CurrencyUtils.formatBrl(totalCents)
-                _userMessage.value = when {
-                    !isPaid -> "Pedido salvo como Pendente — $formattedTotal"
-                    effectiveAdvance -> "Venda (Pago Adiantado) — $formattedTotal"
-                    else -> "Venda registrada — $formattedTotal"
+                if (initialPayments.isNotEmpty()) {
+                    val paidCents = initialPayments.sumOf { it.amountCents }.coerceIn(0L, totalCents)
+                    val fullyPaid = paidCents >= totalCents
+                    val effectiveAdvance = fullyPaid && isAdvancePayment
+                    val summaryLabel = CurrencyUtils.formatPaymentSummaryLabel(
+                        methods = initialPayments.map { it.paymentMethod },
+                        isFullyPaid = fullyPaid
+                    )
+                    repository.recordSale(
+                        cartItems = snapshot,
+                        paymentMethod = summaryLabel,
+                        isPaid = fullyPaid,
+                        isAdvancePayment = effectiveAdvance,
+                        initialPayments = initialPayments
+                    )
+                    _cartItems.value = emptyList()
+                    _isAdvancePaidDraft.value = false
+                    _searchQuery.value = ""
+                    val countLabel = if (initialPayments.size == 1) {
+                        "1 pagamento"
+                    } else {
+                        "${initialPayments.size} pagamentos"
+                    }
+                    _userMessage.value = if (fullyPaid) {
+                        "Venda dividida registrada — ${CurrencyUtils.formatBrl(totalCents)} ($countLabel)"
+                    } else {
+                        "Pago parcial ${CurrencyUtils.formatBrl(paidCents)} • Falta ${CurrencyUtils.formatBrl(totalCents - paidCents)}"
+                    }
+                } else {
+                    val effectiveAdvance = isPaid && isAdvancePayment
+                    repository.recordSale(
+                        cartItems = snapshot,
+                        paymentMethod = paymentMethod,
+                        isPaid = isPaid,
+                        isAdvancePayment = effectiveAdvance
+                    )
+                    _cartItems.value = emptyList()
+                    _isAdvancePaidDraft.value = false
+                    _searchQuery.value = ""
+                    val formattedTotal = CurrencyUtils.formatBrl(totalCents)
+                    _userMessage.value = when {
+                        !isPaid -> "Pedido salvo como Pendente — $formattedTotal"
+                        effectiveAdvance -> "Venda (Pago Adiantado) — $formattedTotal"
+                        else -> "Venda registrada — $formattedTotal"
+                    }
                 }
                 onSuccess()
             } catch (e: CancellationException) {
@@ -480,6 +512,33 @@ class CaixaViewModel(
             } finally {
                 _isSavingSale.value = false
             }
+        }
+    }
+
+    fun addPartialPayment(
+        orderId: Long,
+        amountCents: Long,
+        paymentMethod: String,
+        note: String = "",
+        onSuccess: () -> Unit = {}
+    ) {
+        if (amountCents <= 0L) return
+        viewModelScope.launch {
+            runCatching {
+                repository.addPartialPayment(
+                    orderId = orderId,
+                    amountCents = amountCents,
+                    paymentMethod = paymentMethod,
+                    note = note
+                )
+            }
+                .onSuccess {
+                    _userMessage.value = "Pagamento parcial de ${CurrencyUtils.formatBrl(amountCents)} ($paymentMethod) registrado no pedido #$orderId"
+                    onSuccess()
+                }
+                .onFailure {
+                    _userMessage.value = "Erro ao registrar pagamento parcial."
+                }
         }
     }
 
@@ -545,9 +604,14 @@ class CaixaViewModel(
             appendLine()
             appendLine("*Resumo Geral*")
             appendLine("• Faturamento: ${CurrencyUtils.formatBrl(summary.totalRevenueCents)}")
-            if (summary.pendingOrdersCount > 0 || summary.advancePaidOrdersCount > 0) {
-                appendLine("• Recebido: ${CurrencyUtils.formatBrl(summary.paidRevenueCents)} (${summary.paidOrdersCount} pedidos, ${summary.advancePaidOrdersCount} adiant.)")
-                appendLine("• Pendente: ${CurrencyUtils.formatBrl(summary.pendingRevenueCents)} (${summary.pendingOrdersCount} pedidos)")
+            if (summary.pendingOrdersCount > 0 || summary.advancePaidOrdersCount > 0 || summary.partiallyPaidOrdersCount > 0) {
+                val partialPaidNote = if (summary.partiallyPaidOrdersCount > 0) ", incl. parciais" else ""
+                appendLine("• Recebido: ${CurrencyUtils.formatBrl(summary.paidRevenueCents)} (${summary.paidOrdersCount} pedidos, ${summary.advancePaidOrdersCount} adiant.$partialPaidNote)")
+                val partialPendingNote = if (summary.partiallyPaidOrdersCount > 0) {
+                    val label = if (summary.partiallyPaidOrdersCount == 1) "parcial" else "parciais"
+                    ", ${summary.partiallyPaidOrdersCount} $label"
+                } else ""
+                appendLine("• Pendente / Parcial: ${CurrencyUtils.formatBrl(summary.pendingRevenueCents)} (${summary.pendingOrdersCount} pedidos$partialPendingNote)")
             }
             appendLine("• Pedidos: ${summary.totalOrdersCount}")
             appendLine("• Lanches vendidos: ${summary.totalLanchesSold}")
@@ -686,6 +750,7 @@ class CaixaViewModel(
         totalOrdersCount = 0,
         paidOrdersCount = 0,
         pendingOrdersCount = 0,
+        partiallyPaidOrdersCount = 0,
         advancePaidOrdersCount = 0,
         totalLanchesSold = 0,
         totalAddonsSold = 0,

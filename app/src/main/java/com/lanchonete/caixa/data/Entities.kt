@@ -10,6 +10,7 @@ import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.MenuItem
 import com.lanchonete.caixa.model.SaleOrderLine
 import com.lanchonete.caixa.model.SaleOrderWithLines
+import com.lanchonete.caixa.model.SalePayment
 
 @Entity(tableName = "menu_items")
 data class MenuItemEntity(
@@ -35,7 +36,8 @@ data class SaleOrderEntity(
     val totalCents: Long,
     val paymentMethod: String,
     val isPaid: Boolean = true,
-    val isAdvancePayment: Boolean = false
+    val isAdvancePayment: Boolean = false,
+    val paidAmountCents: Long = 0L
 )
 
 @Entity(
@@ -64,6 +66,28 @@ data class SaleOrderLineEntity(
     val isAddon: Boolean
 )
 
+@Entity(
+    tableName = "sale_order_payments",
+    foreignKeys = [
+        ForeignKey(
+            entity = SaleOrderEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["orderId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["orderId"])]
+)
+data class SaleOrderPaymentEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val orderId: Long,
+    val amountCents: Long,
+    val paymentMethod: String,
+    val note: String,
+    val paidAtMillis: Long
+)
+
 @Entity(tableName = "app_meta")
 data class AppMetaEntity(
     @PrimaryKey
@@ -77,7 +101,12 @@ data class OrderWithLinesRelation(
         parentColumn = "id",
         entityColumn = "orderId"
     )
-    val lines: List<SaleOrderLineEntity>
+    val lines: List<SaleOrderLineEntity>,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "orderId"
+    )
+    val payments: List<SaleOrderPaymentEntity>
 )
 
 private fun parseCategory(value: String): ItemCategory {
@@ -123,6 +152,15 @@ fun SaleOrderLineEntity.toDomain(): SaleOrderLine = SaleOrderLine(
     isAddon = isAddon
 )
 
+fun SaleOrderPaymentEntity.toDomain(): SalePayment = SalePayment(
+    id = id,
+    orderId = orderId,
+    amountCents = amountCents,
+    paymentMethod = paymentMethod,
+    note = note,
+    paidAtMillis = paidAtMillis
+)
+
 fun OrderWithLinesRelation.toDomain(): SaleOrderWithLines = SaleOrderWithLines(
     orderId = order.id,
     createdAtMillis = order.createdAtMillis,
@@ -130,5 +168,9 @@ fun OrderWithLinesRelation.toDomain(): SaleOrderWithLines = SaleOrderWithLines(
     paymentMethod = order.paymentMethod,
     lines = lines.sortedBy { it.id }.map { it.toDomain() },
     isPaid = order.isPaid,
-    isAdvancePayment = order.isAdvancePayment
+    isAdvancePayment = order.isAdvancePayment,
+    paidAmountCents = if (order.isPaid) order.totalCents else order.paidAmountCents.coerceIn(0L, order.totalCents),
+    payments = payments
+        .sortedWith(compareBy<SaleOrderPaymentEntity> { it.paidAtMillis }.thenBy { it.id })
+        .map { it.toDomain() }
 )

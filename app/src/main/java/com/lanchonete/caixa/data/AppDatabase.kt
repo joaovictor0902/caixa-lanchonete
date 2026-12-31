@@ -12,9 +12,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MenuItemEntity::class,
         SaleOrderEntity::class,
         SaleOrderLineEntity::class,
+        SaleOrderPaymentEntity::class,
         AppMetaEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -31,6 +32,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sale_orders ADD COLUMN paidAmountCents INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE sale_orders SET paidAmountCents = CASE WHEN isPaid = 1 THEN totalCents ELSE 0 END")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `sale_order_payments` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `orderId` INTEGER NOT NULL, `amountCents` INTEGER NOT NULL, `paymentMethod` TEXT NOT NULL, `note` TEXT NOT NULL, `paidAtMillis` INTEGER NOT NULL, FOREIGN KEY(`orderId`) REFERENCES `sale_orders`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sale_order_payments_orderId` ON `sale_order_payments` (`orderId`)")
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -41,7 +51,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

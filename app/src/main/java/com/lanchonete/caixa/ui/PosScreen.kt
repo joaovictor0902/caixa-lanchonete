@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
@@ -53,11 +54,14 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -70,6 +74,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -88,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lanchonete.caixa.model.CartLineItem
 import com.lanchonete.caixa.model.CurrencyUtils
+import com.lanchonete.caixa.model.DraftPayment
 import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.MenuItem
 import com.lanchonete.caixa.ui.theme.CaixaColors
@@ -160,6 +166,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
     var addonSheetLineId by remember { mutableStateOf<String?>(null) }
     var lancheIdToRemoveChoice by remember { mutableStateOf<Long?>(null) }
     var showCheckoutSheet by remember { mutableStateOf(false) }
+    var checkoutStartInSplitMode by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
     val allSellableItems = remember(activeLanches, activeBebidas) {
@@ -636,11 +643,11 @@ fun PosScreen(viewModel: CaixaViewModel) {
                     HorizontalDivider(color = CaixaColors.OutlineWarm, thickness = 1.dp)
                 }
 
-                // Barra fixa inferior de total e botão Finalizar
+                // Barra fixa inferior de total e botões Dividir / Finalizar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -688,38 +695,75 @@ fun PosScreen(viewModel: CaixaViewModel) {
                             Text(
                                 text = parts.joinToString(" • ").ifEmpty { "Comanda atual" },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = CaixaColors.InkSecondary
+                                color = CaixaColors.InkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = CurrencyUtils.formatBrl(cartTotalCents),
-                                fontSize = 23.sp,
+                                fontSize = 21.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = CaixaColors.InkPrimary,
-                                lineHeight = 26.sp
+                                lineHeight = 24.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                checkoutStartInSplitMode = true
+                                showCheckoutSheet = true
+                            },
+                            border = BorderStroke(1.5.dp, CaixaColors.BrandOrange),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = CaixaColors.BrandOrange
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.height(50.dp),
+                            contentPadding = PaddingValues(horizontal = 11.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Group,
+                                contentDescription = null,
+                                tint = CaixaColors.BrandOrange,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Dividir",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = CaixaColors.BrandOrange,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Button(
-                            onClick = { showCheckoutSheet = true },
+                            onClick = {
+                                checkoutStartInSplitMode = false
+                                showCheckoutSheet = true
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = CaixaColors.CashGreen,
                                 contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.height(50.dp),
-                            contentPadding = PaddingValues(horizontal = 24.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Finalizar",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 color = Color.White,
-                                fontWeight = FontWeight.ExtraBold
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
                             )
                         }
                     }
@@ -764,7 +808,13 @@ fun PosScreen(viewModel: CaixaViewModel) {
             isSaving = isSavingSale,
             initialIsAdvancePaid = isAdvancePaidDraft,
             initialAdvancePaymentMethod = advancePaymentMethodDraft,
-            onDismiss = { if (!isSavingSale) showCheckoutSheet = false },
+            initialStartInSplitMode = checkoutStartInSplitMode,
+            onDismiss = {
+                if (!isSavingSale) {
+                    showCheckoutSheet = false
+                    checkoutStartInSplitMode = false
+                }
+            },
             onConfirmSale = { paymentMethod, isPaid, isAdvancePayment ->
                 viewModel.finalizeSale(
                     paymentMethod = paymentMethod,
@@ -772,6 +822,19 @@ fun PosScreen(viewModel: CaixaViewModel) {
                     isAdvancePayment = isAdvancePayment
                 ) {
                     showCheckoutSheet = false
+                    checkoutStartInSplitMode = false
+                    isComandaExpanded = false
+                }
+            },
+            onConfirmSplitSale = { payments, isAdvancePayment ->
+                viewModel.finalizeSale(
+                    paymentMethod = "Dividido",
+                    isPaid = false,
+                    isAdvancePayment = isAdvancePayment,
+                    initialPayments = payments
+                ) {
+                    showCheckoutSheet = false
+                    checkoutStartInSplitMode = false
                     isComandaExpanded = false
                 }
             }
@@ -1693,9 +1756,22 @@ private enum class PaymentOption(
 
 private enum class CheckoutPaymentStatus(val label: String) {
     PAID_NOW("Pago agora"),
+    SPLIT_PARTIAL("Dividir / Parcial"),
     ADVANCE_PAID("Pago adiantado"),
     PENDING("Pendente")
 }
+
+private data class SplitBillUnit(
+    val unitKey: String,
+    val label: String,
+    val shortName: String,
+    val amountCents: Long
+)
+
+private data class SplitDraftEntry(
+    val payment: DraftPayment,
+    val unitKeys: Set<String>
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1705,14 +1781,19 @@ private fun CheckoutSheet(
     isSaving: Boolean,
     initialIsAdvancePaid: Boolean,
     initialAdvancePaymentMethod: String,
+    initialStartInSplitMode: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirmSale: (paymentMethod: String, isPaid: Boolean, isAdvancePayment: Boolean) -> Unit
+    onConfirmSale: (paymentMethod: String, isPaid: Boolean, isAdvancePayment: Boolean) -> Unit,
+    onConfirmSplitSale: (payments: List<DraftPayment>, isAdvancePayment: Boolean) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var paymentStatus by remember {
         mutableStateOf(
-            if (initialIsAdvancePaid) CheckoutPaymentStatus.ADVANCE_PAID
-            else CheckoutPaymentStatus.PAID_NOW
+            when {
+                initialStartInSplitMode -> CheckoutPaymentStatus.SPLIT_PARTIAL
+                initialIsAdvancePaid -> CheckoutPaymentStatus.ADVANCE_PAID
+                else -> CheckoutPaymentStatus.PAID_NOW
+            }
         )
     }
     var selectedPayment by remember {
@@ -1728,19 +1809,94 @@ private fun CheckoutSheet(
     }
     var receivedText by remember { mutableStateOf("") }
 
+    // Estado para divisão de conta / pagamento parcial
+    val splitUnits = remember(cartItems) {
+        buildList {
+            cartItems.forEach { line ->
+                val codePrefix = if (line.code.isNotBlank()) "${line.code} - " else ""
+                val addonSummary = if (line.addons.isNotEmpty()) {
+                    " + " + line.addons.joinToString(", ") {
+                        if (it.quantity > 1) "${it.quantity}x ${it.name}" else it.name
+                    }
+                } else ""
+                for (u in 1..line.quantity) {
+                    val unitSuffix = if (line.quantity > 1) " ($u/${line.quantity})" else ""
+                    add(
+                        SplitBillUnit(
+                            unitKey = "${line.lineId}#$u",
+                            label = "$codePrefix${line.name}$addonSummary$unitSuffix",
+                            shortName = line.name,
+                            amountCents = line.unitTotalCents
+                        )
+                    )
+                }
+            }
+        }
+    }
+    var splitEntries by remember { mutableStateOf<List<SplitDraftEntry>>(emptyList()) }
+    var peopleCount by remember { mutableIntStateOf(2) }
+    var shareAmountText by remember { mutableStateOf("") }
+    var shareNoteText by remember { mutableStateOf("") }
+    var shareNoteAutoFilled by remember { mutableStateOf(false) }
+    var splitPaymentMethod by remember { mutableStateOf(PaymentOption.PIX) }
+    var splitCashReceivedText by remember { mutableStateOf("") }
+    var showItemPicker by remember { mutableStateOf(false) }
+    var selectedUnitKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val paidDraftCents = splitEntries.sumOf { it.payment.amountCents }.coerceIn(0L, totalCents)
+    val remainingCents = (totalCents - paidDraftCents).coerceAtLeast(0L)
+    val assignedUnitKeys = remember(splitEntries) {
+        splitEntries.flatMap { it.unitKeys }.toSet()
+    }
+    val remainingPeople = (peopleCount - splitEntries.size).coerceAtLeast(1)
+    val suggestedShare = CurrencyUtils.nextEqualShareCents(remainingCents, remainingPeople)
+    val parsedShareCents = remember(shareAmountText) {
+        if (shareAmountText.isBlank()) null else CurrencyUtils.parseBrlToCents(shareAmountText)
+    }
+    val shareAmountError = when {
+        shareAmountText.isBlank() -> null
+        parsedShareCents == null -> "Digite um valor válido (ex: 25,00)."
+        parsedShareCents <= 0L -> "O valor deve ser maior que zero."
+        parsedShareCents > remainingCents ->
+            "Valor excede o restante (${CurrencyUtils.formatBrl(remainingCents)})."
+        else -> null
+    }
+    val isShareAmountValid = parsedShareCents != null && parsedShareCents in 1L..remainingCents
+    val parsedSplitCashCents = remember(splitCashReceivedText) {
+        if (splitCashReceivedText.isBlank()) null else CurrencyUtils.parseBrlToCents(splitCashReceivedText)
+    }
+    val hasInvalidSplitCash = splitPaymentMethod == PaymentOption.DINHEIRO &&
+        splitCashReceivedText.isNotBlank() &&
+        parsedSplitCashCents == null
+    val isSplitCashInsufficient = splitPaymentMethod == PaymentOption.DINHEIRO &&
+        parsedShareCents != null &&
+        parsedShareCents in 1L..remainingCents &&
+        parsedSplitCashCents != null &&
+        parsedSplitCashCents < parsedShareCents
+    val splitChangeCents = if (
+        splitPaymentMethod == PaymentOption.DINHEIRO &&
+        parsedShareCents != null &&
+        parsedShareCents in 1L..remainingCents &&
+        parsedSplitCashCents != null &&
+        parsedSplitCashCents >= parsedShareCents
+    ) {
+        parsedSplitCashCents - parsedShareCents
+    } else null
+
     val isPending = paymentStatus == CheckoutPaymentStatus.PENDING
+    val isSplitMode = paymentStatus == CheckoutPaymentStatus.SPLIT_PARTIAL
     val parsedReceivedCents = remember(receivedText) {
         if (receivedText.isBlank()) null else CurrencyUtils.parseBrlToCents(receivedText)
     }
-    val hasInvalidCashInput = !isPending &&
+    val hasInvalidCashInput = !isPending && !isSplitMode &&
         selectedPayment == PaymentOption.DINHEIRO &&
         receivedText.isNotBlank() &&
         parsedReceivedCents == null
-    val isCashInsufficient = !isPending &&
+    val isCashInsufficient = !isPending && !isSplitMode &&
         selectedPayment == PaymentOption.DINHEIRO &&
         parsedReceivedCents != null &&
         parsedReceivedCents < totalCents
-    val changeCents = if (!isPending &&
+    val changeCents = if (!isPending && !isSplitMode &&
         selectedPayment == PaymentOption.DINHEIRO &&
         parsedReceivedCents != null &&
         parsedReceivedCents >= totalCents
@@ -1761,7 +1917,7 @@ private fun CheckoutSheet(
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = "Finalizar Venda",
+                text = if (isSplitMode) "Dividir / Pagamento Parcial" else "Finalizar Venda",
                 style = MaterialTheme.typography.headlineSmall
             )
             Spacer(modifier = Modifier.height(10.dp))
@@ -1892,41 +2048,52 @@ private fun CheckoutSheet(
                 color = CaixaColors.InkPrimary
             )
             Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                CheckoutPaymentStatus.entries.forEach { status ->
-                    val selected = paymentStatus == status
-                    val selectedColor = if (status == CheckoutPaymentStatus.PENDING) {
-                        CaixaColors.BrandOrange
-                    } else {
-                        CaixaColors.CashGreen
-                    }
-                    Surface(
-                        onClick = { paymentStatus = status },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) selectedColor else CaixaColors.AppBackground,
-                        border = BorderStroke(
-                            width = if (selected) 1.5.dp else 1.dp,
-                            color = if (selected) selectedColor else CaixaColors.OutlineStrong
-                        ),
-                        modifier = Modifier.weight(1f)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val statusRows = listOf(
+                    listOf(CheckoutPaymentStatus.PAID_NOW, CheckoutPaymentStatus.SPLIT_PARTIAL),
+                    listOf(CheckoutPaymentStatus.ADVANCE_PAID, CheckoutPaymentStatus.PENDING)
+                )
+                statusRows.forEach { rowStatuses ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = status.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) Color.White else CaixaColors.InkPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        rowStatuses.forEach { status ->
+                            val selected = paymentStatus == status
+                            val selectedColor = if (
+                                status == CheckoutPaymentStatus.PENDING ||
+                                status == CheckoutPaymentStatus.SPLIT_PARTIAL
+                            ) {
+                                CaixaColors.BrandOrange
+                            } else {
+                                CaixaColors.CashGreen
+                            }
+                            Surface(
+                                onClick = { paymentStatus = status },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) selectedColor else CaixaColors.AppBackground,
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) selectedColor else CaixaColors.OutlineStrong
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = status.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else CaixaColors.InkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1934,7 +2101,640 @@ private fun CheckoutSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            if (isPending) {
+            if (isSplitMode) {
+                val progress = if (totalCents > 0L) {
+                    (paidDraftCents.toFloat() / totalCents.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+
+                // Cartão de progresso e pagamentos registrados
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = CaixaColors.AppBackground,
+                    border = BorderStroke(1.dp, CaixaColors.OutlineWarm),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = if (remainingCents == 0L) CaixaColors.CashGreen else CaixaColors.BrandOrange,
+                            trackColor = CaixaColors.OutlineWarm
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Já pago: ${CurrencyUtils.formatBrl(paidDraftCents)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = CaixaColors.CashGreenDark,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "Falta pagar: ${CurrencyUtils.formatBrl(remainingCents)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (remainingCents > 0L) CaixaColors.BrandOrange else CaixaColors.CashGreenDark,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+
+                        if (splitEntries.isNotEmpty()) {
+                            HorizontalDivider(color = CaixaColors.OutlineWarm)
+                            splitEntries.forEachIndexed { index, entry ->
+                                val noteLabel = entry.payment.note.ifBlank { "Pessoa ${index + 1}" }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${index + 1}. $noteLabel • ${entry.payment.paymentMethod}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CaixaColors.InkPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = CurrencyUtils.formatBrl(entry.payment.amountCents),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CaixaColors.CashGreenDark,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            splitEntries = splitEntries.filterIndexed { i, _ -> i != index }
+                                        },
+                                        enabled = !isSaving,
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Remover pagamento $noteLabel",
+                                            tint = CaixaColors.DangerRed,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Seção para registrar a parte da próxima pessoa
+                if (remainingCents > 0L) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, CaixaColors.BrandOrange.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Adicionar pagamento (${splitEntries.size + 1}ª parte)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = CaixaColors.InkPrimary,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+
+                            // Calculadora de divisão igual
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = CaixaColors.SurfaceWarm,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = "Dividir entre:",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = CaixaColors.InkPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            if (splitEntries.isNotEmpty()) {
+                                                val pWord = if (remainingPeople == 1) "pessoa restante" else "pessoas restantes"
+                                                Text(
+                                                    text = "$remainingPeople $pWord",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = CaixaColors.InkSecondary
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Surface(
+                                                onClick = { if (peopleCount > 2) peopleCount -= 1 },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = Color.White,
+                                                border = BorderStroke(1.dp, CaixaColors.OutlineStrong),
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Remove,
+                                                        contentDescription = "Diminuir pessoas",
+                                                        tint = if (peopleCount > 2) CaixaColors.InkPrimary else CaixaColors.OutlineStrong,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "$peopleCount pessoas",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = CaixaColors.InkPrimary
+                                            )
+                                            Surface(
+                                                onClick = { if (peopleCount < 20) peopleCount += 1 },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = CaixaColors.BrandOrange,
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Add,
+                                                        contentDescription = "Aumentar pessoas",
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            shareAmountText = formatCentsPlain(suggestedShare)
+                                            selectedUnitKeys = emptySet()
+                                            if (shareNoteAutoFilled) {
+                                                shareNoteText = ""
+                                                shareNoteAutoFilled = false
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, CaixaColors.BrandOrange),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(36.dp)
+                                    ) {
+                                        Text(
+                                            text = "Usar parte (${CurrencyUtils.formatBrl(suggestedShare)})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = CaixaColors.BrandOrange,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Atalhos: Escolher itens e Restante
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    onClick = { showItemPicker = !showItemPicker },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (showItemPicker || selectedUnitKeys.isNotEmpty()) {
+                                        CaixaColors.BrandOrangeSoft
+                                    } else {
+                                        CaixaColors.AppBackground
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (showItemPicker || selectedUnitKeys.isNotEmpty()) {
+                                            CaixaColors.BrandOrange
+                                        } else {
+                                            CaixaColors.OutlineStrong
+                                        }
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (selectedUnitKeys.isNotEmpty()) {
+                                                "Itens (${selectedUnitKeys.size})"
+                                            } else {
+                                                "Escolher itens"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (showItemPicker || selectedUnitKeys.isNotEmpty()) {
+                                                CaixaColors.BrandOrange
+                                            } else {
+                                                CaixaColors.InkPrimary
+                                            },
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Icon(
+                                            imageVector = if (showItemPicker) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                            tint = if (showItemPicker || selectedUnitKeys.isNotEmpty()) {
+                                                CaixaColors.BrandOrange
+                                            } else {
+                                                CaixaColors.InkSecondary
+                                            },
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        shareAmountText = formatCentsPlain(remainingCents)
+                                        selectedUnitKeys = emptySet()
+                                        if (shareNoteAutoFilled) {
+                                            shareNoteText = ""
+                                            shareNoteAutoFilled = false
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = CaixaColors.CashGreenSoft,
+                                    border = BorderStroke(1.dp, CaixaColors.CashGreen.copy(alpha = 0.5f)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Restante (${CurrencyUtils.formatBrl(remainingCents)})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = CaixaColors.CashGreenDark,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(visible = showItemPicker) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = CaixaColors.AppBackground,
+                                    border = BorderStroke(1.dp, CaixaColors.OutlineWarm),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    ) {
+                                        splitUnits.forEachIndexed { idx, unit ->
+                                            if (idx > 0) HorizontalDivider(color = CaixaColors.OutlineWarm)
+                                            val isAssigned = unit.unitKey in assignedUnitKeys
+                                            val isChecked = unit.unitKey in selectedUnitKeys
+                                            val toggleUnit: (Boolean) -> Unit = { checked ->
+                                                val nextKeys = if (checked) {
+                                                    selectedUnitKeys + unit.unitKey
+                                                } else {
+                                                    selectedUnitKeys - unit.unitKey
+                                                }
+                                                selectedUnitKeys = nextKeys
+                                                val selectedUnits = splitUnits.filter { it.unitKey in nextKeys }
+                                                val sumCents = selectedUnits.sumOf { it.amountCents }
+                                                shareAmountText = if (sumCents > 0L) formatCentsPlain(sumCents) else ""
+                                                if (shareNoteText.isBlank() || shareNoteAutoFilled) {
+                                                    shareNoteText = when {
+                                                        selectedUnits.isEmpty() -> ""
+                                                        selectedUnits.size <= 2 ->
+                                                            selectedUnits.joinToString(", ") { it.shortName }
+                                                        else -> "${selectedUnits.size} itens"
+                                                    }
+                                                    shareNoteAutoFilled = selectedUnits.isNotEmpty()
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable(enabled = !isAssigned) { toggleUnit(!isChecked) }
+                                                    .padding(vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Checkbox(
+                                                    checked = isChecked || isAssigned,
+                                                    enabled = !isAssigned,
+                                                    onCheckedChange = { if (!isAssigned) toggleUnit(it) },
+                                                    colors = CheckboxDefaults.colors(
+                                                        checkedColor = CaixaColors.BrandOrange,
+                                                        disabledCheckedColor = CaixaColors.CashGreen.copy(alpha = 0.5f)
+                                                    ),
+                                                    modifier = Modifier.size(34.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = unit.label,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (isAssigned) CaixaColors.InkSecondary else CaixaColors.InkPrimary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                if (isAssigned) {
+                                                    Surface(
+                                                        color = CaixaColors.CashGreenSoft,
+                                                        shape = RoundedCornerShape(999.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Pago",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = CaixaColors.CashGreenDark,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                } else {
+                                                    Text(
+                                                        text = CurrencyUtils.formatBrl(unit.amountCents),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = CaixaColors.InkPrimary,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = shareAmountText,
+                                onValueChange = {
+                                    shareAmountText = it
+                                    selectedUnitKeys = emptySet()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Valor desta pessoa (R$)") },
+                                placeholder = { Text("Ex: ${formatCentsPlain(suggestedShare)}") },
+                                singleLine = true,
+                                isError = shareAmountError != null,
+                                supportingText = shareAmountError?.let { msg ->
+                                    { Text(text = msg, color = CaixaColors.DangerRed) }
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Next
+                                ),
+                                trailingIcon = {
+                                    if (shareAmountText.isNotEmpty()) {
+                                        IconButton(onClick = {
+                                            shareAmountText = ""
+                                            selectedUnitKeys = emptySet()
+                                        }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Limpar valor")
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+
+                            OutlinedTextField(
+                                value = shareNoteText,
+                                onValueChange = {
+                                    shareNoteText = it
+                                    shareNoteAutoFilled = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Identificação (opcional)") },
+                                placeholder = { Text("Ex: Pessoa ${splitEntries.size + 1}, João") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+
+                            // Seletor de forma de pagamento desta parte
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PaymentOption.entries.forEach { option ->
+                                    val selected = splitPaymentMethod == option
+                                    Surface(
+                                        onClick = { splitPaymentMethod = option },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) CaixaColors.BrandRed else CaixaColors.AppBackground,
+                                        border = BorderStroke(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) CaixaColors.BrandRed else CaixaColors.OutlineStrong
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = option.icon,
+                                                contentDescription = null,
+                                                tint = if (selected) Color.White else CaixaColors.InkPrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = option.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (selected) Color.White else CaixaColors.InkPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (splitPaymentMethod == PaymentOption.DINHEIRO) {
+                                OutlinedTextField(
+                                    value = splitCashReceivedText,
+                                    onValueChange = { splitCashReceivedText = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Recebido em dinheiro (R$) — p/ troco") },
+                                    placeholder = { Text("Ex: 50,00") },
+                                    singleLine = true,
+                                    isError = hasInvalidSplitCash || isSplitCashInsufficient,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Decimal,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    trailingIcon = {
+                                        if (splitCashReceivedText.isNotEmpty()) {
+                                            IconButton(onClick = { splitCashReceivedText = "" }) {
+                                                Icon(Icons.Rounded.Close, contentDescription = "Limpar recebido")
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                when {
+                                    hasInvalidSplitCash -> {
+                                        Text(
+                                            text = "Digite um valor válido recebido em dinheiro.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = CaixaColors.DangerRed,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    isSplitCashInsufficient && parsedSplitCashCents != null && parsedShareCents != null -> {
+                                        Text(
+                                            text = "Faltam ${CurrencyUtils.formatBrl(parsedShareCents - parsedSplitCashCents)} para esta parte.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = CaixaColors.DangerRed,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    splitChangeCents != null -> {
+                                        Surface(
+                                            color = CaixaColors.CashGreenSoft,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Troco desta parte:",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = CaixaColors.CashGreenDark
+                                                )
+                                                Text(
+                                                    text = CurrencyUtils.formatBrl(splitChangeCents),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = CaixaColors.CashGreenDark
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    val amount = parsedShareCents ?: return@Button
+                                    val effectiveNote = shareNoteText.trim()
+                                        .ifEmpty { "Pessoa ${splitEntries.size + 1}" }
+                                    splitEntries = splitEntries + SplitDraftEntry(
+                                        payment = DraftPayment(
+                                            amountCents = amount,
+                                            paymentMethod = splitPaymentMethod.label,
+                                            note = effectiveNote
+                                        ),
+                                        unitKeys = selectedUnitKeys
+                                    )
+                                    shareAmountText = ""
+                                    shareNoteText = ""
+                                    shareNoteAutoFilled = false
+                                    splitCashReceivedText = ""
+                                    selectedUnitKeys = emptySet()
+                                    showItemPicker = false
+                                },
+                                enabled = !isSaving && isShareAmountValid && !hasInvalidSplitCash && !isSplitCashInsufficient,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CaixaColors.BrandOrange,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Registrar Pagamento desta Pessoa",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Banner informativo ao salvar conta parcialmente paga
+                if (splitEntries.isNotEmpty() && remainingCents > 0L) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = CaixaColors.WarningAmberSoft,
+                        border = BorderStroke(1.dp, CaixaColors.BrandOrange.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = CaixaColors.WarningAmberInk,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "A comanda ficará em aberto na aba Vendas com ${CurrencyUtils.formatBrl(paidDraftCents)} já registrados para o restante ser pago depois.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CaixaColors.WarningAmberInk,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            } else if (isPending) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = CaixaColors.WarningAmberSoft,
@@ -2150,29 +2950,55 @@ private fun CheckoutSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             val confirmLabel = when {
+                isSaving && isSplitMode && remainingCents > 0L -> "Salvando parcial..."
                 isSaving && isPending -> "Salvando pedido..."
                 isSaving -> "Registrando venda..."
+                isSplitMode && splitEntries.isEmpty() -> "Registre ao menos 1 pagamento acima"
+                isSplitMode && remainingCents == 0L ->
+                    "Concluir Venda Quitada — ${CurrencyUtils.formatBrl(totalCents)}"
+                isSplitMode ->
+                    "Salvar Parcial (Falta ${CurrencyUtils.formatBrl(remainingCents)})"
                 isPending -> "Salvar Pedido Pendente — ${CurrencyUtils.formatBrl(totalCents)}"
                 paymentStatus == CheckoutPaymentStatus.ADVANCE_PAID ->
                     "Confirmar (Pago Adiantado) — ${CurrencyUtils.formatBrl(totalCents)}"
                 else -> "Confirmar Venda — ${CurrencyUtils.formatBrl(totalCents)}"
             }
 
+            val confirmContainerColor = when {
+                isSplitMode && remainingCents == 0L && splitEntries.isNotEmpty() -> CaixaColors.CashGreen
+                isSplitMode -> CaixaColors.BrandOrange
+                isPending -> CaixaColors.BrandOrange
+                else -> CaixaColors.CashGreen
+            }
+
+            val confirmEnabled = when {
+                isSaving -> false
+                isSplitMode -> splitEntries.isNotEmpty()
+                isPending -> true
+                else -> !hasInvalidCashInput && !isCashInsufficient
+            }
+
             Button(
                 onClick = {
-                    if (isPending) {
-                        onConfirmSale("A pagar", false, false)
-                    } else {
-                        onConfirmSale(
+                    when {
+                        isSplitMode -> {
+                            val isFullyPaidSplit = remainingCents == 0L
+                            onConfirmSplitSale(
+                                splitEntries.map { it.payment },
+                                isFullyPaidSplit && initialIsAdvancePaid
+                            )
+                        }
+                        isPending -> onConfirmSale("A pagar", false, false)
+                        else -> onConfirmSale(
                             selectedPayment.label,
                             true,
                             paymentStatus == CheckoutPaymentStatus.ADVANCE_PAID
                         )
                     }
                 },
-                enabled = !isSaving && (isPending || (!hasInvalidCashInput && !isCashInsufficient)),
+                enabled = confirmEnabled,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isPending) CaixaColors.BrandOrange else CaixaColors.CashGreen,
+                    containerColor = confirmContainerColor,
                     contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(14.dp),

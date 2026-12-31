@@ -68,6 +68,21 @@ data class SaleOrderLine(
         get() = unitPriceCents * quantity
 }
 
+data class DraftPayment(
+    val amountCents: Long,
+    val paymentMethod: String,
+    val note: String = ""
+)
+
+data class SalePayment(
+    val id: Long = 0L,
+    val orderId: Long = 0L,
+    val amountCents: Long,
+    val paymentMethod: String,
+    val note: String = "",
+    val paidAtMillis: Long = 0L
+)
+
 data class SaleOrderWithLines(
     val orderId: Long,
     val createdAtMillis: Long,
@@ -75,8 +90,19 @@ data class SaleOrderWithLines(
     val paymentMethod: String,
     val lines: List<SaleOrderLine>,
     val isPaid: Boolean = true,
-    val isAdvancePayment: Boolean = false
-)
+    val isAdvancePayment: Boolean = false,
+    val paidAmountCents: Long = if (isPaid) totalCents else 0L,
+    val payments: List<SalePayment> = emptyList()
+) {
+    val effectivePaidCents: Long
+        get() = if (isPaid) totalCents else paidAmountCents.coerceIn(0L, totalCents)
+
+    val remainingCents: Long
+        get() = (totalCents - effectivePaidCents).coerceAtLeast(0L)
+
+    val isPartiallyPaid: Boolean
+        get() = !isPaid && effectivePaidCents in 1L until totalCents
+}
 
 data class ProductSalesCount(
     val name: String,
@@ -93,6 +119,7 @@ data class SalesSummary(
     val totalOrdersCount: Int,
     val paidOrdersCount: Int = totalOrdersCount,
     val pendingOrdersCount: Int = 0,
+    val partiallyPaidOrdersCount: Int = 0,
     val advancePaidOrdersCount: Int = 0,
     val totalLanchesSold: Int,
     val totalBebidasSold: Int = 0,
@@ -114,8 +141,15 @@ interface CaixaRepository {
         cartItems: List<CartLineItem>,
         paymentMethod: String,
         isPaid: Boolean = true,
-        isAdvancePayment: Boolean = false
+        isAdvancePayment: Boolean = false,
+        initialPayments: List<DraftPayment> = emptyList()
     ): Long
+    suspend fun addPartialPayment(
+        orderId: Long,
+        amountCents: Long,
+        paymentMethod: String,
+        note: String = ""
+    )
     suspend fun markOrderPaid(orderId: Long, paymentMethod: String)
     suspend fun deleteOrder(orderId: Long)
     suspend fun clearOrdersInRange(startMillis: Long, endMillis: Long)
@@ -202,6 +236,40 @@ object CurrencyUtils {
         }
     }
 
+    fun splitIntoEqualShares(totalCents: Long, peopleCount: Int): List<Long> {
+        if (peopleCount <= 0) return emptyList()
+        val safeTotal = totalCents.coerceAtLeast(0L)
+        val base = safeTotal / peopleCount
+        val remainder = (safeTotal % peopleCount).toInt()
+        val normalCount = peopleCount - remainder
+        return List(peopleCount) { index ->
+            if (index < normalCount) base else base + 1L
+        }
+    }
+
+    fun nextEqualShareCents(remainingCents: Long, remainingPeopleCount: Int): Long {
+        val safeRemaining = remainingCents.coerceAtLeast(0L)
+        if (safeRemaining == 0L) return 0L
+        val people = remainingPeopleCount.coerceAtLeast(1)
+        return safeRemaining / people
+    }
+
+    fun formatPaymentSummaryLabel(methods: List<String>, isFullyPaid: Boolean): String {
+        val cleaned = methods.map { it.trim() }.filter { it.isNotEmpty() }
+        val distinct = cleaned.distinct()
+        if (distinct.isEmpty()) {
+            return if (isFullyPaid) "Dinheiro" else "A pagar"
+        }
+        if (!isFullyPaid) {
+            return "Parcial (${distinct.joinToString(" + ")})"
+        }
+        return if (cleaned.size <= 1 && distinct.size == 1) {
+            distinct.first()
+        } else {
+            "Dividido (${distinct.joinToString(" + ")})"
+        }
+    }
+
     fun summarizeOrders(orders: List<SaleOrderWithLines>): SalesSummary {
         val allLines = orders.flatMap { it.lines }
         val lancheLines = allLines.filter { !it.isAddon && it.category == ItemCategory.LANCHE }
@@ -259,10 +327,11 @@ object CurrencyUtils {
                     .thenBy { it.name }
             )
 
-        val paidRevenueCents = orders.filter { it.isPaid }.sumOf { it.totalCents }
-        val pendingRevenueCents = orders.filter { !it.isPaid }.sumOf { it.totalCents }
+        val paidRevenueCents = orders.sumOf { it.effectivePaidCents }
+        val pendingRevenueCents = orders.sumOf { it.remainingCents }
         val paidOrdersCount = orders.count { it.isPaid }
         val pendingOrdersCount = orders.count { !it.isPaid }
+        val partiallyPaidOrdersCount = orders.count { it.isPartiallyPaid }
         val advancePaidOrdersCount = orders.count { it.isPaid && it.isAdvancePayment }
 
         return SalesSummary(
@@ -272,6 +341,7 @@ object CurrencyUtils {
             totalOrdersCount = orders.size,
             paidOrdersCount = paidOrdersCount,
             pendingOrdersCount = pendingOrdersCount,
+            partiallyPaidOrdersCount = partiallyPaidOrdersCount,
             advancePaidOrdersCount = advancePaidOrdersCount,
             totalLanchesSold = lancheLines.sumOf { it.quantity },
             totalBebidasSold = bebidaLines.sumOf { it.quantity },
