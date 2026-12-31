@@ -54,7 +54,7 @@ class CaixaViewModel(
     private val appUpdater: AppUpdater? = null
 ) : ViewModel() {
 
-    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.3.0"
+    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.4.0"
 
     val allMenuItems: StateFlow<List<MenuItem>> = repository.observeAllMenuItems()
         .stateIn(
