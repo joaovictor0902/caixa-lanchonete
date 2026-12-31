@@ -71,7 +71,9 @@ data class SaleOrderWithLines(
     val createdAtMillis: Long,
     val totalCents: Long,
     val paymentMethod: String,
-    val lines: List<SaleOrderLine>
+    val lines: List<SaleOrderLine>,
+    val isPaid: Boolean = true,
+    val isAdvancePayment: Boolean = false
 )
 
 data class ProductSalesCount(
@@ -84,7 +86,12 @@ data class ProductSalesCount(
 
 data class SalesSummary(
     val totalRevenueCents: Long,
+    val paidRevenueCents: Long = totalRevenueCents,
+    val pendingRevenueCents: Long = 0L,
     val totalOrdersCount: Int,
+    val paidOrdersCount: Int = totalOrdersCount,
+    val pendingOrdersCount: Int = 0,
+    val advancePaidOrdersCount: Int = 0,
     val totalLanchesSold: Int,
     val totalAddonsSold: Int,
     val lanchesBreakdown: List<ProductSalesCount>,
@@ -99,7 +106,13 @@ interface CaixaRepository {
     suspend fun upsertMenuItem(item: MenuItem): Long
     suspend fun deleteMenuItem(id: Long)
     suspend fun restoreDefaultMenu()
-    suspend fun recordSale(cartItems: List<CartLineItem>, paymentMethod: String): Long
+    suspend fun recordSale(
+        cartItems: List<CartLineItem>,
+        paymentMethod: String,
+        isPaid: Boolean = true,
+        isAdvancePayment: Boolean = false
+    ): Long
+    suspend fun markOrderPaid(orderId: Long, paymentMethod: String)
     suspend fun deleteOrder(orderId: Long)
     suspend fun clearOrdersInRange(startMillis: Long, endMillis: Long)
 }
@@ -224,9 +237,20 @@ object CurrencyUtils {
                     .thenBy { it.name }
             )
 
+        val paidRevenueCents = orders.filter { it.isPaid }.sumOf { it.totalCents }
+        val pendingRevenueCents = orders.filter { !it.isPaid }.sumOf { it.totalCents }
+        val paidOrdersCount = orders.count { it.isPaid }
+        val pendingOrdersCount = orders.count { !it.isPaid }
+        val advancePaidOrdersCount = orders.count { it.isPaid && it.isAdvancePayment }
+
         return SalesSummary(
             totalRevenueCents = orders.sumOf { it.totalCents },
+            paidRevenueCents = paidRevenueCents,
+            pendingRevenueCents = pendingRevenueCents,
             totalOrdersCount = orders.size,
+            paidOrdersCount = paidOrdersCount,
+            pendingOrdersCount = pendingOrdersCount,
+            advancePaidOrdersCount = advancePaidOrdersCount,
             totalLanchesSold = lancheLines.sumOf { it.quantity },
             totalAddonsSold = addonLines.sumOf { it.quantity },
             lanchesBreakdown = lanchesBreakdown,

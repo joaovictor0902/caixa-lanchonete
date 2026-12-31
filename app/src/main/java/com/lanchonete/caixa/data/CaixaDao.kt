@@ -55,6 +55,9 @@ interface CaixaDao {
     @Insert
     suspend fun insertOrderLines(lines: List<SaleOrderLineEntity>)
 
+    @Query("UPDATE sale_orders SET isPaid = :isPaid, paymentMethod = :paymentMethod WHERE id = :orderId")
+    suspend fun updateOrderPaidStatus(orderId: Long, isPaid: Boolean, paymentMethod: String)
+
     @Query("DELETE FROM sale_orders WHERE id = :orderId")
     suspend fun deleteOrderById(orderId: Long)
 

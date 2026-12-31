@@ -1,0 +1,6 @@
+{
+  "versionCode": 2,
+  "versionName": "1.1.0",
+  "apkUrl": "https://github.com/joaovictor0902/caixa-lanchonete/raw/main/releases/CaixaLanchonete.apk",
+  "changelog": "• Opção rápida para remover item específico direto no card do lanche e na faixa rápida\n• Opção de marcar pedido como Pago Adiantado e controle de pedidos Pendentes/Pagos\n• Atualização direta dentro do aplicativo ao abrir quando houver nova versão"
+}

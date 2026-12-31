@@ -10,6 +10,7 @@ import com.lanchonete.caixa.data.CaixaRepositoryImpl
 import com.lanchonete.caixa.ui.CaixaApp
 import com.lanchonete.caixa.ui.CaixaViewModel
 import com.lanchonete.caixa.ui.theme.CaixaLanchoneteTheme
+import com.lanchonete.caixa.update.AppUpdater
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -20,7 +21,7 @@ class MainActivity : ComponentActivity() {
         val repository = CaixaRepositoryImpl(db)
         val viewModel = ViewModelProvider(
             this,
-            CaixaViewModel.factory(repository)
+            CaixaViewModel.factory(repository, AppUpdater(applicationContext))
         )[CaixaViewModel::class.java]
 
         setContent {

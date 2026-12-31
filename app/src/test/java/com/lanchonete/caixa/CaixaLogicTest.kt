@@ -7,8 +7,10 @@ import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.SaleOrderLine
 import com.lanchonete.caixa.model.SaleOrderWithLines
 import com.lanchonete.caixa.model.SelectedAddon
+import com.lanchonete.caixa.update.AppUpdater
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -289,5 +291,176 @@ class CaixaLogicTest {
         assertNull(CurrencyUtils.parseBrlToCents("   "))
         assertNull(CurrencyUtils.parseBrlToCents("-10,00"))
         assertNull(CurrencyUtils.parseBrlToCents("abc"))
+    }
+
+    @Test
+    fun summarizeOrders_mixedPaidAdvanceAndPending_calculatesRevenueAndCounts() {
+        val paidNow = SaleOrderWithLines(
+            orderId = 10L,
+            createdAtMillis = 10_000L,
+            totalCents = 3300L,
+            paymentMethod = "Dinheiro",
+            lines = listOf(
+                SaleOrderLine(10L, 10L, 15L, "15", "X Bacon", ItemCategory.LANCHE, 2800L, 1, "p1", false),
+                SaleOrderLine(11L, 10L, 101L, "", "Ovo", ItemCategory.ADICIONAL, 500L, 1, "p1", true)
+            ),
+            isPaid = true,
+            isAdvancePayment = false
+        )
+        val paidAdvance = SaleOrderWithLines(
+            orderId = 11L,
+            createdAtMillis = 11_000L,
+            totalCents = 4500L,
+            paymentMethod = "PIX",
+            lines = listOf(
+                SaleOrderLine(12L, 11L, 16L, "16", "X Tudo", ItemCategory.LANCHE, 3500L, 1, "p2", false),
+                SaleOrderLine(13L, 11L, 102L, "", "Bacon", ItemCategory.ADICIONAL, 500L, 2, "p2", true)
+            ),
+            isPaid = true,
+            isAdvancePayment = true
+        )
+        val pendingOrder = SaleOrderWithLines(
+            orderId = 12L,
+            createdAtMillis = 12_000L,
+            totalCents = 3300L,
+            paymentMethod = "A pagar",
+            lines = listOf(
+                SaleOrderLine(14L, 12L, 13L, "13", "X Calabresa", ItemCategory.LANCHE, 2800L, 1, "p3", false),
+                SaleOrderLine(15L, 12L, 101L, "", "Ovo", ItemCategory.ADICIONAL, 500L, 1, "p3", true)
+            ),
+            isPaid = false,
+            isAdvancePayment = false
+        )
+
+        val summary = CurrencyUtils.summarizeOrders(listOf(paidNow, paidAdvance, pendingOrder))
+
+        assertEquals(11100L, summary.totalRevenueCents)
+        assertEquals(7800L, summary.paidRevenueCents)
+        assertEquals(3300L, summary.pendingRevenueCents)
+        assertEquals(3, summary.totalOrdersCount)
+        assertEquals(2, summary.paidOrdersCount)
+        assertEquals(1, summary.pendingOrdersCount)
+        assertEquals(1, summary.advancePaidOrdersCount)
+        assertEquals(3, summary.totalLanchesSold)
+        assertEquals(4, summary.totalAddonsSold)
+    }
+
+    @Test
+    fun appUpdater_parseVersionJson_validWithEscapesAndBracesInChangelog() {
+        val json = """
+            {
+              "versionCode": 3,
+              "versionName": "1.2.0",
+              "apkUrl": "https://github.com/joaovictor0902/caixa-lanchonete/releases/download/v1.2.0/app.apk",
+              "changelog": "Bot\u00e3o \"Pago\" adicionado}\nLink: https:\/\/exemplo.com\/app"
+            }
+        """.trimIndent()
+
+        val info = AppUpdater.parseVersionJson(json)
+        assertNotNull(info)
+        info!!
+        assertEquals(3, info.versionCode)
+        assertEquals("1.2.0", info.versionName)
+        assertEquals(
+            "https://github.com/joaovictor0902/caixa-lanchonete/releases/download/v1.2.0/app.apk",
+            info.apkUrl
+        )
+        assertEquals(
+            "Botão \"Pago\" adicionado}\nLink: https://exemplo.com/app",
+            info.changelog
+        )
+    }
+
+    @Test
+    fun appUpdater_parseVersionJson_missingRequiredFields_returnsNull() {
+        val missingVersionCode = """
+            {
+              "versionName": "1.2.0",
+              "apkUrl": "https://example.com/app.apk",
+              "changelog": "Notas"
+            }
+        """.trimIndent()
+        val missingVersionName = """
+            {
+              "versionCode": 3,
+              "apkUrl": "https://example.com/app.apk",
+              "changelog": "Notas"
+            }
+        """.trimIndent()
+        val missingApkUrl = """
+            {
+              "versionCode": 3,
+              "versionName": "1.2.0",
+              "changelog": "Notas"
+            }
+        """.trimIndent()
+        val zeroVersionCode = """
+            {
+              "versionCode": 0,
+              "versionName": "1.2.0",
+              "apkUrl": "https://example.com/app.apk"
+            }
+        """.trimIndent()
+
+        assertNull(AppUpdater.parseVersionJson(missingVersionCode))
+        assertNull(AppUpdater.parseVersionJson(missingVersionName))
+        assertNull(AppUpdater.parseVersionJson(missingApkUrl))
+        assertNull(AppUpdater.parseVersionJson(zeroVersionCode))
+    }
+
+    @Test
+    fun appUpdater_parseVersionJson_httpOrInvalidApkUrl_returnsNull() {
+        val httpUrl = """
+            {
+              "versionCode": 3,
+              "versionName": "1.2.0",
+              "apkUrl": "http://example.com/app.apk",
+              "changelog": "Inseguro"
+            }
+        """.trimIndent()
+        val ftpUrl = """
+            {
+              "versionCode": 3,
+              "versionName": "1.2.0",
+              "apkUrl": "ftp://example.com/app.apk"
+            }
+        """.trimIndent()
+        val invalidUrl = """
+            {
+              "versionCode": 3,
+              "versionName": "1.2.0",
+              "apkUrl": "not-a-url"
+            }
+        """.trimIndent()
+        val blankUrl = """
+            {
+              "versionCode": 3,
+              "versionName": "1.2.0",
+              "apkUrl": ""
+            }
+        """.trimIndent()
+
+        assertNull(AppUpdater.parseVersionJson(httpUrl))
+        assertNull(AppUpdater.parseVersionJson(ftpUrl))
+        assertNull(AppUpdater.parseVersionJson(invalidUrl))
+        assertNull(AppUpdater.parseVersionJson(blankUrl))
+    }
+
+    @Test
+    fun appUpdater_parseVersionJson_malformedJson_returnsNull() {
+        assertNull(AppUpdater.parseVersionJson(""))
+        assertNull(AppUpdater.parseVersionJson("   "))
+        assertNull(AppUpdater.parseVersionJson("{ invalid json"))
+        assertNull(
+            AppUpdater.parseVersionJson(
+                "{\"versionCode\": 3, \"versionName\": \"1.2.0\", \"apkUrl\": \"https://example.com/app.apk\""
+            )
+        )
+        assertNull(AppUpdater.parseVersionJson("[1, 2, 3]"))
+        assertNull(
+            AppUpdater.parseVersionJson(
+                """{"versionCode": abc, "versionName": "1.2.0", "apkUrl": "https://example.com/app.apk"}"""
+            )
+        )
     }
 }

@@ -3,4 +3,5 @@
 -keep @androidx.room.Dao interface * { *; }
 -keep class com.lanchonete.caixa.model.** { *; }
 -keep class com.lanchonete.caixa.data.** { *; }
+-keep class com.lanchonete.caixa.update.** { *; }
 -dontwarn androidx.room.paging.**

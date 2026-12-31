@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -43,13 +44,16 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -142,11 +146,15 @@ fun PosScreen(viewModel: CaixaViewModel) {
     val cartTotalCents by viewModel.cartTotalCents.collectAsStateWithLifecycle()
     val cartLanchesCount by viewModel.cartLanchesCount.collectAsStateWithLifecycle()
     val isSavingSale by viewModel.isSavingSale.collectAsStateWithLifecycle()
+    val isAdvancePaidDraft by viewModel.isAdvancePaidDraft.collectAsStateWithLifecycle()
+    val advancePaymentMethodDraft by viewModel.advancePaymentMethodDraft.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateUiState.collectAsStateWithLifecycle()
 
     val focusManager = LocalFocusManager.current
     var isComandaExpanded by remember { mutableStateOf(false) }
     var targetQuickAddonLineId by remember { mutableStateOf<String?>(null) }
     var addonSheetLineId by remember { mutableStateOf<String?>(null) }
+    var lancheIdToRemoveChoice by remember { mutableStateOf<Long?>(null) }
     var showCheckoutSheet by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -168,6 +176,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
             isComandaExpanded = false
             targetQuickAddonLineId = null
             addonSheetLineId = null
+            lancheIdToRemoveChoice = null
         } else {
             val stillExists = cartItems.any { it.lineId == targetQuickAddonLineId }
             if (!stillExists) {
@@ -182,6 +191,17 @@ fun PosScreen(viewModel: CaixaViewModel) {
 
     val addonSheetLine = remember(cartItems, addonSheetLineId) {
         cartItems.find { it.lineId == addonSheetLineId }
+    }
+
+    val linesForRemovalChoice = remember(cartItems, lancheIdToRemoveChoice) {
+        val targetId = lancheIdToRemoveChoice ?: return@remember emptyList()
+        cartItems.filter { it.menuItemId == targetId }
+    }
+
+    LaunchedEffect(lancheIdToRemoveChoice, linesForRemovalChoice.isEmpty()) {
+        if (lancheIdToRemoveChoice != null && linesForRemovalChoice.isEmpty()) {
+            lancheIdToRemoveChoice = null
+        }
     }
 
     Column(
@@ -202,25 +222,23 @@ fun PosScreen(viewModel: CaixaViewModel) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "Caixa Lanchonete",
                         style = MaterialTheme.typography.titleLarge,
                         color = CaixaColors.BrandRed,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    Surface(
-                        color = CaixaColors.SurfaceWarm,
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text(
-                            text = "${activeLanches.size} lanches",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CaixaColors.InkSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
+                    HeaderUpdateBadge(
+                        updateState = updateState,
+                        currentVersionName = viewModel.currentVersionName,
+                        onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
+                        onTriggerUpdate = viewModel::confirmAndDownloadUpdate
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -319,6 +337,25 @@ fun PosScreen(viewModel: CaixaViewModel) {
                             onClick = {
                                 viewModel.addLanche(lanche)
                                 targetQuickAddonLineId = null
+                            },
+                            onIncrement = {
+                                viewModel.addLanche(lanche)
+                                targetQuickAddonLineId = null
+                            },
+                            onDecrement = {
+                                val matchingLines = cartItems.filter { it.menuItemId == lanche.id }
+                                when {
+                                    matchingLines.isEmpty() -> Unit
+                                    matchingLines.size == 1 -> {
+                                        viewModel.decrementLineQuantity(matchingLines.first().lineId)
+                                    }
+                                    matchingLines.all { it.addons.isEmpty() } -> {
+                                        viewModel.decrementLineQuantity(matchingLines.last().lineId)
+                                    }
+                                    else -> {
+                                        lancheIdToRemoveChoice = lanche.id
+                                    }
+                                }
                             }
                         )
                     }
@@ -351,7 +388,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = "Adicional em $lineTitle:",
@@ -362,11 +399,31 @@ fun PosScreen(viewModel: CaixaViewModel) {
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                text = "1 toque",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CaixaColors.InkSecondary
-                            )
+                            Surface(
+                                onClick = { viewModel.removeLine(line.lineId) },
+                                shape = RoundedCornerShape(999.dp),
+                                color = CaixaColors.DangerSoft,
+                                border = BorderStroke(1.dp, CaixaColors.DangerRed.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = CaixaColors.DangerRed,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Remover",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CaixaColors.DangerRed,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         LazyRow(
@@ -509,6 +566,17 @@ fun PosScreen(viewModel: CaixaViewModel) {
                     }
 
                     HorizontalDivider(color = CaixaColors.OutlineWarm, thickness = 1.dp)
+
+                    // Faixa compacta de pagamento adiantado
+                    AdvancePaymentDraftStrip(
+                        isAdvancePaid = isAdvancePaidDraft,
+                        selectedMethod = advancePaymentMethodDraft,
+                        onMarkPaid = { viewModel.setAdvancePaidDraft(true) },
+                        onUnmarkPaid = { viewModel.setAdvancePaidDraft(false) },
+                        onSelectMethod = viewModel::setAdvancePaymentMethodDraft
+                    )
+
+                    HorizontalDivider(color = CaixaColors.OutlineWarm, thickness = 1.dp)
                 }
 
                 // Barra fixa inferior de total e botão Finalizar
@@ -605,15 +673,38 @@ fun PosScreen(viewModel: CaixaViewModel) {
         )
     }
 
+    // Diálogo para escolher qual lanche remover quando há linhas com adicionais diferentes
+    if (lancheIdToRemoveChoice != null && linesForRemovalChoice.isNotEmpty()) {
+        RemoveLineChoiceDialog(
+            lancheName = linesForRemovalChoice.first().name,
+            lines = linesForRemovalChoice,
+            onDismiss = { lancheIdToRemoveChoice = null },
+            onDecrementLine = { lineId ->
+                viewModel.decrementLineQuantity(lineId)
+                lancheIdToRemoveChoice = null
+            },
+            onRemoveWholeLine = { lineId ->
+                viewModel.removeLine(lineId)
+                lancheIdToRemoveChoice = null
+            }
+        )
+    }
+
     // Sheet de finalização da venda e cálculo de troco
     if (showCheckoutSheet && cartItems.isNotEmpty()) {
         CheckoutSheet(
             cartItems = cartItems,
             totalCents = cartTotalCents,
             isSaving = isSavingSale,
+            initialIsAdvancePaid = isAdvancePaidDraft,
+            initialAdvancePaymentMethod = advancePaymentMethodDraft,
             onDismiss = { if (!isSavingSale) showCheckoutSheet = false },
-            onConfirmSale = { paymentMethod ->
-                viewModel.finalizeSale(paymentMethod) {
+            onConfirmSale = { paymentMethod, isPaid, isAdvancePayment ->
+                viewModel.finalizeSale(
+                    paymentMethod = paymentMethod,
+                    isPaid = isPaid,
+                    isAdvancePayment = isAdvancePayment
+                ) {
                     showCheckoutSheet = false
                     isComandaExpanded = false
                 }
@@ -659,10 +750,319 @@ private fun buildOrderPreview(items: List<CartLineItem>): String {
 }
 
 @Composable
+private fun HeaderUpdateBadge(
+    updateState: UpdateUiState,
+    currentVersionName: String,
+    onCheckUpdates: () -> Unit,
+    onTriggerUpdate: () -> Unit
+) {
+    when (updateState) {
+        is UpdateUiState.Available -> {
+            Surface(
+                onClick = onTriggerUpdate,
+                color = CaixaColors.CashGreen,
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Atualizar v${updateState.info.versionName}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        UpdateUiState.Checking -> {
+            Surface(
+                color = CaixaColors.SurfaceWarm,
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        strokeWidth = 1.8.dp,
+                        color = CaixaColors.BrandRed
+                    )
+                    Text(
+                        text = "Verificando...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CaixaColors.InkSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        else -> {
+            Surface(
+                onClick = onCheckUpdates,
+                color = CaixaColors.SurfaceWarm,
+                border = BorderStroke(1.dp, CaixaColors.OutlineWarm),
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = CaixaColors.InkSecondary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "v$currentVersionName • Atualizar",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CaixaColors.InkSecondary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdvancePaymentDraftStrip(
+    isAdvancePaid: Boolean,
+    selectedMethod: String,
+    onMarkPaid: () -> Unit,
+    onUnmarkPaid: () -> Unit,
+    onSelectMethod: (String) -> Unit
+) {
+    if (!isAdvancePaid) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            OutlinedButton(
+                onClick = onMarkPaid,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, CaixaColors.CashGreen),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircleOutline,
+                    contentDescription = null,
+                    tint = CaixaColors.CashGreenDark,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Marcar como Pago (Adiantado)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CaixaColors.CashGreenDark,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(CaixaColors.CashGreenSoft)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "✓ PAGO ADIANTADO",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CaixaColors.CashGreenDark,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                TextButton(
+                    onClick = onUnmarkPaid,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(26.dp)
+                ) {
+                    Text(
+                        text = "Desmarcar",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CaixaColors.DangerRed,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("PIX", "Dinheiro", "Cartão").forEach { method ->
+                    val selected = selectedMethod.equals(method, ignoreCase = true)
+                    Surface(
+                        onClick = { onSelectMethod(method) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) CaixaColors.CashGreen else Color.White,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (selected) CaixaColors.CashGreenDark else CaixaColors.CashGreen.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = method,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) Color.White else CaixaColors.CashGreenDark,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoveLineChoiceDialog(
+    lancheName: String,
+    lines: List<CartLineItem>,
+    onDismiss: () -> Unit,
+    onDecrementLine: (String) -> Unit,
+    onRemoveWholeLine: (String) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Remover qual $lancheName?",
+                fontWeight = FontWeight.ExtraBold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                lines.forEach { line ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = CaixaColors.AppBackground,
+                        border = BorderStroke(1.dp, CaixaColors.OutlineWarm),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (line.quantity > 1) "${line.quantity}x ${line.name}" else line.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = CaixaColors.InkPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (line.addons.isNotEmpty()) {
+                                        "+ " + line.addons.joinToString(", ") { "${it.quantity}x ${it.name}" }
+                                    } else {
+                                        "Sem adicionais"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (line.addons.isNotEmpty()) CaixaColors.BrandOrange else CaixaColors.InkSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = CurrencyUtils.formatBrl(line.lineTotalCents),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CaixaColors.CashGreen,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            if (line.quantity > 1) {
+                                IconButton(
+                                    onClick = { onRemoveWholeLine(line.lineId) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Remover linha inteira",
+                                        tint = CaixaColors.DangerRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = { onDecrementLine(line.lineId) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CaixaColors.DangerRed,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text(
+                                    text = if (line.quantity > 1) "Remover 1" else "Remover",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+@Composable
 private fun LancheCard(
     item: MenuItem,
     quantityInCart: Int,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onIncrement: () -> Unit,
+    onDecrement: () -> Unit
 ) {
     Surface(
         onClick = onClick,
@@ -749,19 +1149,63 @@ private fun LancheCard(
                     color = CaixaColors.CashGreen
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(CaixaColors.CashGreenSoft),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Adicionar ${item.name}",
-                        tint = CaixaColors.CashGreenDark,
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (quantityInCart > 0) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            onClick = onDecrement,
+                            shape = CircleShape,
+                            color = CaixaColors.DangerSoft,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Remove,
+                                    contentDescription = "Remover ${item.name}",
+                                    tint = CaixaColors.DangerRed,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = quantityInCart.toString(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = CaixaColors.InkPrimary
+                        )
+                        Surface(
+                            onClick = onIncrement,
+                            shape = CircleShape,
+                            color = CaixaColors.CashGreenSoft,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Adicionar ${item.name}",
+                                    tint = CaixaColors.CashGreenDark,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(CaixaColors.CashGreenSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Adicionar ${item.name}",
+                            tint = CaixaColors.CashGreenDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1172,29 +1616,57 @@ private enum class PaymentOption(
     CARTAO("Cartão", Icons.Rounded.CreditCard)
 }
 
+private enum class CheckoutPaymentStatus(val label: String) {
+    PAID_NOW("Pago agora"),
+    ADVANCE_PAID("Pago adiantado"),
+    PENDING("Pendente")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CheckoutSheet(
     cartItems: List<CartLineItem>,
     totalCents: Long,
     isSaving: Boolean,
+    initialIsAdvancePaid: Boolean,
+    initialAdvancePaymentMethod: String,
     onDismiss: () -> Unit,
-    onConfirmSale: (String) -> Unit
+    onConfirmSale: (paymentMethod: String, isPaid: Boolean, isAdvancePayment: Boolean) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedPayment by remember { mutableStateOf(PaymentOption.DINHEIRO) }
+    var paymentStatus by remember {
+        mutableStateOf(
+            if (initialIsAdvancePaid) CheckoutPaymentStatus.ADVANCE_PAID
+            else CheckoutPaymentStatus.PAID_NOW
+        )
+    }
+    var selectedPayment by remember {
+        mutableStateOf(
+            if (initialIsAdvancePaid) {
+                PaymentOption.entries.find {
+                    it.label.equals(initialAdvancePaymentMethod, ignoreCase = true)
+                } ?: PaymentOption.PIX
+            } else {
+                PaymentOption.DINHEIRO
+            }
+        )
+    }
     var receivedText by remember { mutableStateOf("") }
 
+    val isPending = paymentStatus == CheckoutPaymentStatus.PENDING
     val parsedReceivedCents = remember(receivedText) {
         if (receivedText.isBlank()) null else CurrencyUtils.parseBrlToCents(receivedText)
     }
-    val hasInvalidCashInput = selectedPayment == PaymentOption.DINHEIRO &&
+    val hasInvalidCashInput = !isPending &&
+        selectedPayment == PaymentOption.DINHEIRO &&
         receivedText.isNotBlank() &&
         parsedReceivedCents == null
-    val isCashInsufficient = selectedPayment == PaymentOption.DINHEIRO &&
+    val isCashInsufficient = !isPending &&
+        selectedPayment == PaymentOption.DINHEIRO &&
         parsedReceivedCents != null &&
         parsedReceivedCents < totalCents
-    val changeCents = if (selectedPayment == PaymentOption.DINHEIRO &&
+    val changeCents = if (!isPending &&
+        selectedPayment == PaymentOption.DINHEIRO &&
         parsedReceivedCents != null &&
         parsedReceivedCents >= totalCents
     ) {
@@ -1340,7 +1812,7 @@ private fun CheckoutSheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Forma de pagamento",
+                text = "Situação do pagamento",
                 style = MaterialTheme.typography.titleSmall,
                 color = CaixaColors.InkPrimary
             )
@@ -1349,33 +1821,31 @@ private fun CheckoutSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                PaymentOption.entries.forEach { option ->
-                    val selected = selectedPayment == option
+                CheckoutPaymentStatus.entries.forEach { status ->
+                    val selected = paymentStatus == status
+                    val selectedColor = if (status == CheckoutPaymentStatus.PENDING) {
+                        CaixaColors.BrandOrange
+                    } else {
+                        CaixaColors.CashGreen
+                    }
                     Surface(
-                        onClick = { selectedPayment = option },
+                        onClick = { paymentStatus = status },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (selected) CaixaColors.BrandRed else CaixaColors.AppBackground,
+                        color = if (selected) selectedColor else CaixaColors.AppBackground,
                         border = BorderStroke(
                             width = if (selected) 1.5.dp else 1.dp,
-                            color = if (selected) CaixaColors.BrandRed else CaixaColors.OutlineStrong
+                            color = if (selected) selectedColor else CaixaColors.OutlineStrong
                         ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Column(
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                .padding(horizontal = 6.dp, vertical = 10.dp)
                         ) {
-                            Icon(
-                                imageVector = option.icon,
-                                contentDescription = null,
-                                tint = if (selected) Color.White else CaixaColors.InkPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
                             Text(
-                                text = option.label,
+                                text = status.label,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (selected) Color.White else CaixaColors.InkPrimary,
@@ -1387,136 +1857,215 @@ private fun CheckoutSheet(
                 }
             }
 
-            if (selectedPayment == PaymentOption.DINHEIRO) {
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = receivedText,
-                    onValueChange = { receivedText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Valor recebido (R$) — opcional") },
-                    placeholder = { Text("Ex: 50,00") },
-                    singleLine = true,
-                    isError = hasInvalidCashInput || isCashInsufficient,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Decimal,
-                        imeAction = ImeAction.Done
-                    ),
-                    trailingIcon = {
-                        if (receivedText.isNotEmpty()) {
-                            IconButton(onClick = { receivedText = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Limpar valor")
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp)
-                )
+            Spacer(modifier = Modifier.height(14.dp))
 
+            if (isPending) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CaixaColors.WarningAmberSoft,
+                    border = BorderStroke(1.dp, CaixaColors.BrandOrange.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = CaixaColors.WarningAmberInk,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "O pedido será salvo na aba Vendas como Pendente para você marcar como pago depois.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CaixaColors.WarningAmberInk,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "Forma de pagamento",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = CaixaColors.InkPrimary
+                )
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val shortcuts = listOf(
-                        "Exato" to totalCents,
-                        "R$ 50" to 5000L,
-                        "R$ 100" to 10000L
-                    )
-                    shortcuts.forEach { (label, cents) ->
-                        OutlinedButton(
-                            onClick = { receivedText = formatCentsPlain(cents) },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                when {
-                    hasInvalidCashInput -> {
+                    PaymentOption.entries.forEach { option ->
+                        val selected = selectedPayment == option
                         Surface(
-                            color = CaixaColors.DangerSoft,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            onClick = { selectedPayment = option },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) CaixaColors.BrandRed else CaixaColors.AppBackground,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) CaixaColors.BrandRed else CaixaColors.OutlineStrong
+                            ),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.WarningAmber,
+                                    imageVector = option.icon,
                                     contentDescription = null,
-                                    tint = CaixaColors.DangerRed,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (selected) Color.White else CaixaColors.InkPrimary,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Digite um valor válido (ex: 50,00).",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CaixaColors.DangerRed,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = option.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color.White else CaixaColors.InkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
-                    isCashInsufficient && parsedReceivedCents != null -> {
-                        Surface(
-                            color = CaixaColors.DangerSoft,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                }
+
+                if (selectedPayment == PaymentOption.DINHEIRO) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = receivedText,
+                        onValueChange = { receivedText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Valor recebido (R$) — opcional") },
+                        placeholder = { Text("Ex: 50,00") },
+                        singleLine = true,
+                        isError = hasInvalidCashInput || isCashInsufficient,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = ImeAction.Done
+                        ),
+                        trailingIcon = {
+                            if (receivedText.isNotEmpty()) {
+                                IconButton(onClick = { receivedText = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Limpar valor")
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val shortcuts = listOf(
+                            "Exato" to totalCents,
+                            "R$ 50" to 5000L,
+                            "R$ 100" to 10000L
+                        )
+                        shortcuts.forEach { (label, cents) ->
+                            OutlinedButton(
+                                onClick = { receivedText = formatCentsPlain(cents) },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.WarningAmber,
-                                    contentDescription = null,
-                                    tint = CaixaColors.DangerRed,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Faltam ${CurrencyUtils.formatBrl(totalCents - parsedReceivedCents)} para completar a venda.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CaixaColors.DangerRed,
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     }
-                    changeCents != null -> {
-                        Surface(
-                            color = CaixaColors.CashGreenSoft,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    when {
+                        hasInvalidCashInput -> {
+                            Surface(
+                                color = CaixaColors.DangerSoft,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = "Troco a devolver:",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = CaixaColors.CashGreenDark
-                                )
-                                Text(
-                                    text = CurrencyUtils.formatBrl(changeCents),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = CaixaColors.CashGreenDark
-                                )
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.WarningAmber,
+                                        contentDescription = null,
+                                        tint = CaixaColors.DangerRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Digite um valor válido (ex: 50,00).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CaixaColors.DangerRed,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                        parsedReceivedCents != null && parsedReceivedCents < totalCents -> {
+                            val missingCents = totalCents - parsedReceivedCents
+                            Surface(
+                                color = CaixaColors.DangerSoft,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.WarningAmber,
+                                        contentDescription = null,
+                                        tint = CaixaColors.DangerRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Faltam ${CurrencyUtils.formatBrl(missingCents)} para completar a venda.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CaixaColors.DangerRed,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        changeCents != null -> {
+                            Surface(
+                                color = CaixaColors.CashGreenSoft,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Troco a devolver:",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = CaixaColors.CashGreenDark
+                                    )
+                                    Text(
+                                        text = CurrencyUtils.formatBrl(changeCents),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = CaixaColors.CashGreenDark
+                                    )
+                                }
                             }
                         }
                     }
@@ -1525,11 +2074,30 @@ private fun CheckoutSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            val confirmLabel = when {
+                isSaving && isPending -> "Salvando pedido..."
+                isSaving -> "Registrando venda..."
+                isPending -> "Salvar Pedido Pendente — ${CurrencyUtils.formatBrl(totalCents)}"
+                paymentStatus == CheckoutPaymentStatus.ADVANCE_PAID ->
+                    "Confirmar (Pago Adiantado) — ${CurrencyUtils.formatBrl(totalCents)}"
+                else -> "Confirmar Venda — ${CurrencyUtils.formatBrl(totalCents)}"
+            }
+
             Button(
-                onClick = { onConfirmSale(selectedPayment.label) },
-                enabled = !isSaving && !hasInvalidCashInput && !isCashInsufficient,
+                onClick = {
+                    if (isPending) {
+                        onConfirmSale("A pagar", false, false)
+                    } else {
+                        onConfirmSale(
+                            selectedPayment.label,
+                            true,
+                            paymentStatus == CheckoutPaymentStatus.ADVANCE_PAID
+                        )
+                    }
+                },
+                enabled = !isSaving && (isPending || (!hasInvalidCashInput && !isCashInsufficient)),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CaixaColors.CashGreen,
+                    containerColor = if (isPending) CaixaColors.BrandOrange else CaixaColors.CashGreen,
                     contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(14.dp),
@@ -1538,14 +2106,12 @@ private fun CheckoutSheet(
                     .height(54.dp)
             ) {
                 Text(
-                    text = if (isSaving) {
-                        "Registrando venda..."
-                    } else {
-                        "Confirmar Venda — ${CurrencyUtils.formatBrl(totalCents)}"
-                    },
+                    text = confirmLabel,
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 

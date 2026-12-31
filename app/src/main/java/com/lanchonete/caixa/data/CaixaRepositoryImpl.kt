@@ -59,7 +59,9 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
 
     override suspend fun recordSale(
         cartItems: List<CartLineItem>,
-        paymentMethod: String
+        paymentMethod: String,
+        isPaid: Boolean,
+        isAdvancePayment: Boolean
     ): Long {
         require(cartItems.isNotEmpty()) { "O pedido não pode estar vazio." }
         require(cartItems.all { it.quantity > 0 }) { "Quantidade de lanche inválida." }
@@ -67,7 +69,12 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
             "Quantidade de adicional inválida."
         }
 
-        val normalizedPayment = paymentMethod.trim().ifEmpty { "Dinheiro" }
+        val normalizedPayment = if (!isPaid) {
+            paymentMethod.trim().ifEmpty { "A pagar" }
+        } else {
+            paymentMethod.trim().ifEmpty { "Dinheiro" }
+        }
+        val normalizedAdvance = isPaid && isAdvancePayment
 
         return db.withTransaction {
             val totalCents = cartItems.sumOf { it.lineTotalCents }
@@ -75,7 +82,9 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
                 SaleOrderEntity(
                     createdAtMillis = System.currentTimeMillis(),
                     totalCents = totalCents,
-                    paymentMethod = normalizedPayment
+                    paymentMethod = normalizedPayment,
+                    isPaid = isPaid,
+                    isAdvancePayment = normalizedAdvance
                 )
             )
 
@@ -115,6 +124,15 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
             dao.insertOrderLines(lines)
             orderId
         }
+    }
+
+    override suspend fun markOrderPaid(orderId: Long, paymentMethod: String) {
+        val normalizedPayment = paymentMethod.trim().ifEmpty { "Dinheiro" }
+        dao.updateOrderPaidStatus(
+            orderId = orderId,
+            isPaid = true,
+            paymentMethod = normalizedPayment
+        )
     }
 
     override suspend fun deleteOrder(orderId: Long) {

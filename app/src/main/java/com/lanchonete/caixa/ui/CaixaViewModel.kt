@@ -10,6 +10,10 @@ import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.MenuItem
 import com.lanchonete.caixa.model.SalesSummary
 import com.lanchonete.caixa.model.SelectedAddon
+import com.lanchonete.caixa.update.AppUpdateInfo
+import com.lanchonete.caixa.update.AppUpdater
+import com.lanchonete.caixa.update.InstallOutcome
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,6 +24,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -31,12 +36,24 @@ enum class SalesPeriod(val label: String) {
     TUDO("Tudo")
 }
 
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data class Available(val info: AppUpdateInfo, val dismissed: Boolean = false) : UpdateUiState
+    data class Downloading(val info: AppUpdateInfo, val progressPercent: Int) : UpdateUiState
+    data class AwaitingPermission(val info: AppUpdateInfo, val apkFile: File) : UpdateUiState
+    data class Error(val message: String, val info: AppUpdateInfo? = null) : UpdateUiState
+}
+
 private val PT_BR_LOCALE: Locale = Locale.forLanguageTag("pt-BR")
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CaixaViewModel(
-    private val repository: CaixaRepository
+    private val repository: CaixaRepository,
+    private val appUpdater: AppUpdater? = null
 ) : ViewModel() {
+
+    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.1.0"
 
     val allMenuItems: StateFlow<List<MenuItem>> = repository.observeAllMenuItems()
         .stateIn(
@@ -110,6 +127,15 @@ class CaixaViewModel(
             initialValue = emptySalesSummary()
         )
 
+    private val _isAdvancePaidDraft = MutableStateFlow(false)
+    val isAdvancePaidDraft: StateFlow<Boolean> = _isAdvancePaidDraft.asStateFlow()
+
+    private val _advancePaymentMethodDraft = MutableStateFlow("PIX")
+    val advancePaymentMethodDraft: StateFlow<String> = _advancePaymentMethodDraft.asStateFlow()
+
+    private val _updateUiState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateUiState: StateFlow<UpdateUiState> = _updateUiState.asStateFlow()
+
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
@@ -123,6 +149,9 @@ class CaixaViewModel(
                     _userMessage.value = "Erro ao carregar cardápio inicial."
                 }
         }
+        if (appUpdater != null) {
+            checkForUpdates(manual = false)
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -135,6 +164,132 @@ class CaixaViewModel(
 
     fun consumeUserMessage() {
         _userMessage.value = null
+    }
+
+    fun setAdvancePaidDraft(isPaid: Boolean) {
+        _isAdvancePaidDraft.value = isPaid
+    }
+
+    fun setAdvancePaymentMethodDraft(method: String) {
+        _advancePaymentMethodDraft.value = method
+    }
+
+    fun checkForUpdates(manual: Boolean) {
+        val updater = appUpdater ?: run {
+            if (manual) {
+                _userMessage.value = "Verificação de atualização indisponível neste dispositivo."
+            }
+            return
+        }
+        val current = _updateUiState.value
+        if (current is UpdateUiState.Checking || current is UpdateUiState.Downloading) return
+        if (!manual && current is UpdateUiState.AwaitingPermission) return
+
+        viewModelScope.launch {
+            if (manual) {
+                _updateUiState.value = UpdateUiState.Checking
+            }
+            try {
+                val info = updater.checkForUpdate(ignoreErrors = !manual)
+                if (info != null) {
+                    _updateUiState.value = UpdateUiState.Available(info = info, dismissed = false)
+                } else {
+                    _updateUiState.value = UpdateUiState.Idle
+                    if (manual) {
+                        _userMessage.value = "Você já está na versão mais recente (v$currentVersionName)"
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _updateUiState.value = UpdateUiState.Idle
+                if (manual) {
+                    _userMessage.value = "Não foi possível verificar atualizações. Confira sua internet."
+                }
+            }
+        }
+    }
+
+    fun dismissUpdatePrompt() {
+        val current = _updateUiState.value
+        if (current is UpdateUiState.Available) {
+            _updateUiState.value = current.copy(dismissed = true)
+        }
+    }
+
+    fun confirmAndDownloadUpdate() {
+        val updater = appUpdater ?: return
+        val info = when (val current = _updateUiState.value) {
+            is UpdateUiState.Available -> current.info
+            is UpdateUiState.Error -> current.info
+            else -> null
+        } ?: return
+
+        viewModelScope.launch {
+            _updateUiState.value = UpdateUiState.Downloading(info = info, progressPercent = 0)
+            try {
+                val apkFile = updater.downloadUpdateApk(info) { progress ->
+                    _updateUiState.value = UpdateUiState.Downloading(
+                        info = info,
+                        progressPercent = progress.coerceIn(0, 100)
+                    )
+                }
+                handleInstall(info, apkFile)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.message?.takeIf { it.isNotBlank() }
+                    ?: "Não foi possível baixar a atualização. Tente novamente."
+                _updateUiState.value = UpdateUiState.Error(message = msg, info = info)
+            }
+        }
+    }
+
+    private fun handleInstall(info: AppUpdateInfo, apkFile: File) {
+        val updater = appUpdater ?: return
+        when (val outcome = updater.installApk(apkFile)) {
+            InstallOutcome.InstallerLaunched -> {
+                _updateUiState.value = UpdateUiState.Available(info = info, dismissed = true)
+                _userMessage.value = "Abrindo instalador da v${info.versionName}..."
+            }
+            InstallOutcome.NeedsUnknownSourcesPermission -> {
+                _updateUiState.value = UpdateUiState.AwaitingPermission(info = info, apkFile = apkFile)
+            }
+            is InstallOutcome.Failed -> {
+                _updateUiState.value = UpdateUiState.Error(message = outcome.message, info = info)
+            }
+        }
+    }
+
+    fun openUnknownSourcesAndKeepPending() {
+        appUpdater?.openUnknownSourcesSettings()
+    }
+
+    fun triggerInstallPendingApk() {
+        val current = _updateUiState.value
+        if (current is UpdateUiState.AwaitingPermission) {
+            handleInstall(current.info, current.apkFile)
+        }
+    }
+
+    fun onResumeCheckPendingInstall() {
+        val current = _updateUiState.value
+        if (current is UpdateUiState.AwaitingPermission && appUpdater?.canInstallPackages() == true) {
+            handleInstall(current.info, current.apkFile)
+        }
+    }
+
+    fun dismissUpdateError() {
+        val current = _updateUiState.value
+        _updateUiState.value = when (current) {
+            is UpdateUiState.Error -> if (current.info != null) {
+                UpdateUiState.Available(info = current.info, dismissed = true)
+            } else {
+                UpdateUiState.Idle
+            }
+            is UpdateUiState.AwaitingPermission -> UpdateUiState.Available(info = current.info, dismissed = true)
+            else -> current
+        }
     }
 
     fun addLanche(item: MenuItem) {
@@ -159,8 +314,9 @@ class CaixaViewModel(
     }
 
     fun decrementLineQuantity(lineId: String) {
+        var becameEmpty = false
         _cartItems.update { current ->
-            current.mapNotNull { line ->
+            val updated = current.mapNotNull { line ->
                 if (line.lineId != lineId) {
                     line
                 } else {
@@ -168,11 +324,29 @@ class CaixaViewModel(
                     if (nextQty <= 0) null else line.copy(quantity = nextQty)
                 }
             }
+            becameEmpty = updated.isEmpty()
+            updated
+        }
+        if (becameEmpty) {
+            _isAdvancePaidDraft.value = false
         }
     }
 
+    fun removeOrDecrementMenuItem(menuItemId: Long) {
+        val targetLine = _cartItems.value.lastOrNull { it.menuItemId == menuItemId } ?: return
+        decrementLineQuantity(targetLine.lineId)
+    }
+
     fun removeLine(lineId: String) {
-        _cartItems.update { current -> current.filterNot { it.lineId == lineId } }
+        var becameEmpty = false
+        _cartItems.update { current ->
+            val updated = current.filterNot { it.lineId == lineId }
+            becameEmpty = updated.isEmpty()
+            updated
+        }
+        if (becameEmpty) {
+            _isAdvancePaidDraft.value = false
+        }
     }
 
     fun addAddonToLine(lineId: String, addon: MenuItem) {
@@ -233,30 +407,62 @@ class CaixaViewModel(
     }
 
     fun clearCart() {
+        _isAdvancePaidDraft.value = false
         if (_cartItems.value.isNotEmpty()) {
             _cartItems.value = emptyList()
             _userMessage.value = "Pedido limpo"
         }
     }
 
-    fun finalizeSale(paymentMethod: String, onSuccess: () -> Unit = {}) {
+    fun finalizeSale(
+        paymentMethod: String,
+        isPaid: Boolean = true,
+        isAdvancePayment: Boolean = false,
+        onSuccess: () -> Unit = {}
+    ) {
         val snapshot = _cartItems.value
         if (snapshot.isEmpty() || _isSavingSale.value) return
         val totalCents = snapshot.sumOf { it.lineTotalCents }
+        val effectiveAdvance = isPaid && isAdvancePayment
 
         viewModelScope.launch {
             _isSavingSale.value = true
             try {
-                repository.recordSale(snapshot, paymentMethod)
+                repository.recordSale(
+                    cartItems = snapshot,
+                    paymentMethod = paymentMethod,
+                    isPaid = isPaid,
+                    isAdvancePayment = effectiveAdvance
+                )
                 _cartItems.value = emptyList()
+                _isAdvancePaidDraft.value = false
                 _searchQuery.value = ""
-                _userMessage.value = "Venda registrada — ${CurrencyUtils.formatBrl(totalCents)}"
+                val formattedTotal = CurrencyUtils.formatBrl(totalCents)
+                _userMessage.value = when {
+                    !isPaid -> "Pedido salvo como Pendente — $formattedTotal"
+                    effectiveAdvance -> "Venda (Pago Adiantado) — $formattedTotal"
+                    else -> "Venda registrada — $formattedTotal"
+                }
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 _userMessage.value = "Não foi possível registrar a venda. Tente novamente."
             } finally {
                 _isSavingSale.value = false
             }
+        }
+    }
+
+    fun markOrderAsPaid(orderId: Long, paymentMethod: String) {
+        viewModelScope.launch {
+            runCatching { repository.markOrderPaid(orderId, paymentMethod) }
+                .onSuccess {
+                    _userMessage.value = "Pedido #$orderId marcado como Pago ($paymentMethod)"
+                }
+                .onFailure {
+                    _userMessage.value = "Erro ao marcar pedido como pago."
+                }
         }
     }
 
@@ -310,6 +516,10 @@ class CaixaViewModel(
             appendLine()
             appendLine("*Resumo Geral*")
             appendLine("• Faturamento: ${CurrencyUtils.formatBrl(summary.totalRevenueCents)}")
+            if (summary.pendingOrdersCount > 0 || summary.advancePaidOrdersCount > 0) {
+                appendLine("• Recebido: ${CurrencyUtils.formatBrl(summary.paidRevenueCents)} (${summary.paidOrdersCount} pedidos, ${summary.advancePaidOrdersCount} adiant.)")
+                appendLine("• Pendente: ${CurrencyUtils.formatBrl(summary.pendingRevenueCents)} (${summary.pendingOrdersCount} pedidos)")
+            }
             appendLine("• Pedidos: ${summary.totalOrdersCount}")
             appendLine("• Lanches vendidos: ${summary.totalLanchesSold}")
             appendLine("• Adicionais vendidos: ${summary.totalAddonsSold}")
@@ -431,7 +641,12 @@ class CaixaViewModel(
 
     private fun emptySalesSummary() = SalesSummary(
         totalRevenueCents = 0L,
+        paidRevenueCents = 0L,
+        pendingRevenueCents = 0L,
         totalOrdersCount = 0,
+        paidOrdersCount = 0,
+        pendingOrdersCount = 0,
+        advancePaidOrdersCount = 0,
         totalLanchesSold = 0,
         totalAddonsSold = 0,
         lanchesBreakdown = emptyList(),
@@ -440,12 +655,15 @@ class CaixaViewModel(
     )
 
     companion object {
-        fun factory(repository: CaixaRepository): ViewModelProvider.Factory {
+        fun factory(
+            repository: CaixaRepository,
+            appUpdater: AppUpdater? = null
+        ): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(CaixaViewModel::class.java)) {
-                        return CaixaViewModel(repository) as T
+                        return CaixaViewModel(repository, appUpdater) as T
                     }
                     throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
                 }

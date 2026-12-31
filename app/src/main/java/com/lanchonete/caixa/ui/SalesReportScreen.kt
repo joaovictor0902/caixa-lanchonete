@@ -20,7 +20,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
@@ -75,6 +79,7 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
 
     var clearStep by remember { mutableIntStateOf(0) }
     var orderToDelete by remember { mutableStateOf<SaleOrderWithLines?>(null) }
+    var orderToMarkPaid by remember { mutableStateOf<SaleOrderWithLines?>(null) }
 
     val timeFormatter = remember(selectedPeriod) {
         val pattern = if (selectedPeriod == SalesPeriod.TUDO) "dd/MM HH:mm" else "HH:mm"
@@ -244,6 +249,63 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    if (summary.pendingOrdersCount > 0 || summary.advancePaidOrdersCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, CaixaColors.OutlineWarm),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Recebido",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = CaixaColors.CashGreenDark,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val paidOrdersText = if (summary.paidOrdersCount == 1) "1 pedido" else "${summary.paidOrdersCount} pedidos"
+                                    Text(
+                                        text = "${CurrencyUtils.formatBrl(summary.paidRevenueCents)} ($paidOrdersText, sendo ${summary.advancePaidOrdersCount} adiant.)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CaixaColors.CashGreenDark,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.End
+                                    )
+                                }
+                                HorizontalDivider(color = CaixaColors.OutlineWarm)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Pendente",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (summary.pendingOrdersCount > 0) CaixaColors.BrandOrange else CaixaColors.InkSecondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val pendingOrdersText = if (summary.pendingOrdersCount == 1) "1 pedido" else "${summary.pendingOrdersCount} pedidos"
+                                    Text(
+                                        text = "${CurrencyUtils.formatBrl(summary.pendingRevenueCents)} ($pendingOrdersText)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (summary.pendingOrdersCount > 0) CaixaColors.WarningAmberInk else CaixaColors.InkSecondary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.End
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -351,6 +413,7 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
                     OrderHistoryCard(
                         order = order,
                         formattedTime = timeFormatter.format(Date(order.createdAtMillis)),
+                        onMarkPaidClick = { orderToMarkPaid = order },
                         onDeleteClick = { orderToDelete = order }
                     )
                 }
@@ -433,6 +496,72 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { orderToDelete = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    val unpaidOrder = orderToMarkPaid
+    if (unpaidOrder != null) {
+        AlertDialog(
+            onDismissRequest = { orderToMarkPaid = null },
+            title = {
+                Text(
+                    text = "Marcar pedido #${unpaidOrder.orderId} como Pago",
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Valor: ${CurrencyUtils.formatBrl(unpaidOrder.totalCents)}. Escolha a forma de pagamento:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CaixaColors.InkPrimary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val methods = listOf(
+                        "Dinheiro" to Icons.Rounded.Payments,
+                        "PIX" to Icons.Rounded.QrCode2,
+                        "Cartão" to Icons.Rounded.CreditCard
+                    )
+                    methods.forEach { (method, icon) ->
+                        Button(
+                            onClick = {
+                                viewModel.markOrderAsPaid(unpaidOrder.orderId, method)
+                                orderToMarkPaid = null
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CaixaColors.CashGreen,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = method,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { orderToMarkPaid = null }) {
                     Text("Cancelar")
                 }
             }
@@ -579,16 +708,28 @@ private fun ProductBreakdownCard(
 private fun OrderHistoryCard(
     order: SaleOrderWithLines,
     formattedTime: String,
+    onMarkPaidClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val groupedLines = remember(order.lines) {
         order.lines.groupBy { it.parentLineKey }
     }
 
+    val statusBadgeText = when {
+        order.isPaid && order.isAdvancePayment -> "PAGO ADIANTADO"
+        order.isPaid -> "PAGO"
+        else -> "PENDENTE"
+    }
+    val statusBadgeContainer = if (order.isPaid) CaixaColors.CashGreenSoft else CaixaColors.BrandOrangeSoft
+    val statusBadgeContent = if (order.isPaid) CaixaColors.CashGreenDark else CaixaColors.WarningAmberInk
+
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, CaixaColors.OutlineWarm),
+        border = BorderStroke(
+            width = if (order.isPaid) 1.dp else 1.5.dp,
+            color = if (order.isPaid) CaixaColors.OutlineWarm else CaixaColors.BrandOrange
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -624,23 +765,12 @@ private fun OrderHistoryCard(
                             color = CaixaColors.InkSecondary
                         )
                     }
-                    Surface(
-                        color = CaixaColors.SurfaceWarm,
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text(
-                            text = order.paymentMethod,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CaixaColors.InkPrimary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = CurrencyUtils.formatBrl(order.totalCents),
                         style = MaterialTheme.typography.titleMedium,
-                        color = CaixaColors.CashGreen,
+                        color = if (order.isPaid) CaixaColors.CashGreen else CaixaColors.BrandOrange,
                         fontWeight = FontWeight.ExtraBold
                     )
                     IconButton(
@@ -652,6 +782,75 @@ private fun OrderHistoryCard(
                             contentDescription = "Estornar pedido #${order.orderId}",
                             tint = CaixaColors.DangerRed,
                             modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(5.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        color = statusBadgeContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = statusBadgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusBadgeContent,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    Surface(
+                        color = CaixaColors.SurfaceWarm,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = order.paymentMethod,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CaixaColors.InkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                if (!order.isPaid) {
+                    Button(
+                        onClick = onMarkPaidClick,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CaixaColors.CashGreen,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Marcar como Pago",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 }

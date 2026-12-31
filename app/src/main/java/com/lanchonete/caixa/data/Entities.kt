@@ -33,7 +33,9 @@ data class SaleOrderEntity(
     val id: Long = 0L,
     val createdAtMillis: Long,
     val totalCents: Long,
-    val paymentMethod: String
+    val paymentMethod: String,
+    val isPaid: Boolean = true,
+    val isAdvancePayment: Boolean = false
 )
 
 @Entity(
@@ -126,5 +128,7 @@ fun OrderWithLinesRelation.toDomain(): SaleOrderWithLines = SaleOrderWithLines(
     createdAtMillis = order.createdAtMillis,
     totalCents = order.totalCents,
     paymentMethod = order.paymentMethod,
-    lines = lines.sortedBy { it.id }.map { it.toDomain() }
+    lines = lines.sortedBy { it.id }.map { it.toDomain() },
+    isPaid = order.isPaid,
+    isAdvancePayment = order.isAdvancePayment
 )
