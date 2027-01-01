@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import com.lanchonete.caixa.model.CurrencyUtils
 import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.MenuItem
 import com.lanchonete.caixa.model.SaleOrderLine
@@ -86,7 +87,8 @@ data class SaleOrderPaymentEntity(
     val amountCents: Long,
     val paymentMethod: String,
     val note: String,
-    val paidAtMillis: Long
+    val paidAtMillis: Long,
+    val paidUnitKeys: String = ""
 )
 
 @Entity(tableName = "app_meta")
@@ -159,7 +161,8 @@ fun SaleOrderPaymentEntity.toDomain(): SalePayment = SalePayment(
     amountCents = amountCents,
     paymentMethod = paymentMethod,
     note = note,
-    paidAtMillis = paidAtMillis
+    paidAtMillis = paidAtMillis,
+    paidUnitKeys = CurrencyUtils.decodeUnitKeys(paidUnitKeys)
 )
 
 fun OrderWithLinesRelation.toDomain(): SaleOrderWithLines = SaleOrderWithLines(

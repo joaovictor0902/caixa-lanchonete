@@ -89,11 +89,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lanchonete.caixa.model.CartLineItem
+import com.lanchonete.caixa.model.CartLineMerger
 import com.lanchonete.caixa.model.CurrencyUtils
 import com.lanchonete.caixa.model.DraftPayment
 import com.lanchonete.caixa.model.ItemCategory
@@ -467,12 +469,16 @@ fun PosScreen(
                             item = lanche,
                             quantityInCart = qtyInCart,
                             onClick = {
-                                viewModel.addLanche(lanche)
-                                targetQuickAddonLineId = null
+                                val targetId = viewModel.addLanche(lanche)
+                                if (lanche.category == ItemCategory.LANCHE) {
+                                    targetQuickAddonLineId = targetId
+                                }
                             },
                             onIncrement = {
-                                viewModel.addLanche(lanche)
-                                targetQuickAddonLineId = null
+                                val targetId = viewModel.addLanche(lanche)
+                                if (lanche.category == ItemCategory.LANCHE) {
+                                    targetQuickAddonLineId = targetId
+                                }
                             },
                             onDecrement = {
                                 val matchingLines = cartItems.filter { it.menuItemId == lanche.id }
@@ -523,7 +529,11 @@ fun PosScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Adicional em $lineTitle:",
+                                text = if (line.quantity > 1) {
+                                    "Adicional em 1x $lineTitle (de ${line.quantity}x):"
+                                } else {
+                                    "Adicional em $lineTitle:"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = CaixaColors.BrandRedDark,
                                 fontWeight = FontWeight.Bold,
@@ -532,7 +542,7 @@ fun PosScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Surface(
-                                onClick = { viewModel.removeLine(line.lineId) },
+                                onClick = { viewModel.decrementLineQuantity(line.lineId) },
                                 shape = RoundedCornerShape(999.dp),
                                 color = CaixaColors.DangerSoft,
                                 border = BorderStroke(1.dp, CaixaColors.DangerRed.copy(alpha = 0.35f))
@@ -549,7 +559,7 @@ fun PosScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "Remover",
+                                        text = if (line.quantity > 1) "Remover 1" else "Remover",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = CaixaColors.DangerRed,
                                         fontWeight = FontWeight.Bold
@@ -568,7 +578,16 @@ fun PosScreen(
                             ) { addon ->
                                 val alreadyCount = line.addons.find { it.menuItemId == addon.id }?.quantity ?: 0
                                 Surface(
-                                    onClick = { viewModel.addAddonToLine(line.lineId, addon) },
+                                    onClick = {
+                                        val nextId = viewModel.addAddonToLine(
+                                            lineId = line.lineId,
+                                            addon = addon,
+                                            splitSingleUnit = true
+                                        )
+                                        if (nextId != null) {
+                                            targetQuickAddonLineId = nextId
+                                        }
+                                    },
                                     shape = RoundedCornerShape(999.dp),
                                     color = if (alreadyCount > 0) CaixaColors.BrandOrange else Color.White,
                                     border = BorderStroke(
@@ -887,8 +906,24 @@ fun PosScreen(
             line = addonSheetLine,
             activeAddons = activeAddons,
             onDismiss = { addonSheetLineId = null },
-            onAddAddon = { addon -> viewModel.addAddonToLine(addonSheetLine.lineId, addon) },
-            onDecrementAddon = { addonId -> viewModel.decrementAddonFromLine(addonSheetLine.lineId, addonId) }
+            onAddAddon = { addon ->
+                val nextId = viewModel.addAddonToLine(
+                    lineId = addonSheetLine.lineId,
+                    addon = addon,
+                    splitSingleUnit = false
+                )
+                if (nextId != null) {
+                    addonSheetLineId = nextId
+                    targetQuickAddonLineId = nextId
+                }
+            },
+            onDecrementAddon = { addonId ->
+                val nextId = viewModel.decrementAddonFromLine(addonSheetLine.lineId, addonId)
+                if (nextId != null) {
+                    addonSheetLineId = nextId
+                    targetQuickAddonLineId = nextId
+                }
+            }
         )
     }
 
@@ -1059,8 +1094,15 @@ private fun buildOrderPreview(items: List<CartLineItem>): String {
     val addonSummary = if (first.addons.isNotEmpty()) {
         " + " + first.addons.joinToString(", ") { it.name }
     } else ""
-    val base = "${first.code.ifBlank { "" }}${if (first.code.isNotBlank()) " " else ""}${first.name}$addonSummary"
-    return if (items.size == 1) base else "$base (+${items.size - 1} ${if (items.size - 1 == 1) "item" else "itens"})"
+    val qtyPrefix = if (first.quantity > 1) "${first.quantity}x " else ""
+    val codePrefix = if (first.code.isNotBlank()) "${first.code} " else ""
+    val base = "$qtyPrefix$codePrefix${first.name}$addonSummary"
+    val otherUnitsCount = items.drop(1).sumOf { it.quantity }
+    return if (otherUnitsCount <= 0) {
+        base
+    } else {
+        "$base (+$otherUnitsCount ${if (otherUnitsCount == 1) "item" else "itens"})"
+    }
 }
 
 @Composable
@@ -1576,7 +1618,7 @@ private fun CartLineCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = line.name,
+                        text = if (line.quantity > 1) "${line.quantity}x ${line.name}" else line.name,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = CaixaColors.InkPrimary,
@@ -1825,7 +1867,7 @@ private fun AddonPickerSheet(
                     )
                     val title = if (line.code.isNotBlank()) "${line.code} - ${line.name}" else line.name
                     Text(
-                        text = title,
+                        text = if (line.quantity > 1) "${line.quantity}x $title (aplica a todos)" else title,
                         style = MaterialTheme.typography.bodyMedium,
                         color = CaixaColors.InkSecondary,
                         maxLines = 1,
@@ -1946,13 +1988,6 @@ private enum class CheckoutPaymentStatus(val label: String) {
     PENDING("Pendente")
 }
 
-private data class SplitBillUnit(
-    val unitKey: String,
-    val label: String,
-    val shortName: String,
-    val amountCents: Long
-)
-
 private data class SplitDraftEntry(
     val payment: DraftPayment,
     val unitKeys: Set<String>
@@ -2007,29 +2042,9 @@ private fun CheckoutSheet(
     }
     var receivedText by remember { mutableStateOf("") }
 
-    // Estado para divisão de conta / pagamento parcial
+    // Estado para divisão de conta / pagamento parcial (sempre separa todas as unidades 1 a 1)
     val splitUnits = remember(cartItems) {
-        buildList {
-            cartItems.forEach { line ->
-                val codePrefix = if (line.code.isNotBlank()) "${line.code} - " else ""
-                val addonSummary = if (line.addons.isNotEmpty()) {
-                    " + " + line.addons.joinToString(", ") {
-                        if (it.quantity > 1) "${it.quantity}x ${it.name}" else it.name
-                    }
-                } else ""
-                for (u in 1..line.quantity) {
-                    val unitSuffix = if (line.quantity > 1) " ($u/${line.quantity})" else ""
-                    add(
-                        SplitBillUnit(
-                            unitKey = "${line.lineId}#$u",
-                            label = "$codePrefix${line.name}$addonSummary$unitSuffix",
-                            shortName = line.name,
-                            amountCents = line.unitTotalCents
-                        )
-                    )
-                }
-            }
-        }
+        CartLineMerger.expandToSeparatedUnits(cartItems)
     }
     var splitEntries by remember {
         val initialEntries = editingOrder?.payments?.let { savedPayments ->
@@ -2044,9 +2059,10 @@ private fun CheckoutSheet(
                             payment = DraftPayment(
                                 amountCents = applied,
                                 paymentMethod = sp.paymentMethod,
-                                note = sp.note
+                                note = sp.note,
+                                paidUnitKeys = sp.paidUnitKeys
                             ),
-                            unitKeys = emptySet()
+                            unitKeys = sp.paidUnitKeys
                         )
                     )
                 }
@@ -2060,7 +2076,7 @@ private fun CheckoutSheet(
     var shareNoteAutoFilled by remember { mutableStateOf(false) }
     var splitPaymentMethod by remember { mutableStateOf(PaymentOption.PIX) }
     var splitCashReceivedText by remember { mutableStateOf("") }
-    var showItemPicker by remember { mutableStateOf(false) }
+    var showItemPicker by remember { mutableStateOf(true) }
     var selectedUnitKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val paidDraftCents = splitEntries.sumOf { it.payment.amountCents }.coerceIn(0L, totalCents)
@@ -2345,9 +2361,10 @@ private fun CheckoutSheet(
                                                     payment = DraftPayment(
                                                         amountCents = sp.amountCents,
                                                         paymentMethod = sp.paymentMethod,
-                                                        note = sp.note
+                                                        note = sp.note,
+                                                        paidUnitKeys = sp.paidUnitKeys
                                                     ),
-                                                    unitKeys = emptySet()
+                                                    unitKeys = sp.paidUnitKeys
                                                 )
                                             }
                                         } else {
@@ -2712,9 +2729,9 @@ private fun CheckoutSheet(
                                     ) {
                                         Text(
                                             text = if (selectedUnitKeys.isNotEmpty()) {
-                                                "Itens (${selectedUnitKeys.size})"
+                                                "Itens (${selectedUnitKeys.size}/${splitUnits.size})"
                                             } else {
-                                                "Escolher itens"
+                                                "Itens separados (${splitUnits.size})"
                                             },
                                             style = MaterialTheme.typography.labelMedium,
                                             color = if (showItemPicker || selectedUnitKeys.isNotEmpty()) {
@@ -2783,6 +2800,30 @@ private fun CheckoutSheet(
                                             .fillMaxWidth()
                                             .padding(horizontal = 6.dp, vertical = 4.dp)
                                     ) {
+                                        val paidUnitsCount = splitUnits.count { it.unitKey in assignedUnitKeys }
+                                        if (paidUnitsCount > 0) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Pagos: $paidUnitsCount/${splitUnits.size}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = CaixaColors.CashGreenDark,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                                Text(
+                                                    text = "Faltam: ${splitUnits.size - paidUnitsCount}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = CaixaColors.BrandOrange,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                            }
+                                            HorizontalDivider(color = CaixaColors.OutlineWarm)
+                                        }
                                         splitUnits.forEachIndexed { idx, unit ->
                                             if (idx > 0) HorizontalDivider(color = CaixaColors.OutlineWarm)
                                             val isAssigned = unit.unitKey in assignedUnitKeys
@@ -2810,8 +2851,12 @@ private fun CheckoutSheet(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
+                                                    .background(
+                                                        if (isAssigned) CaixaColors.CashGreenSoft.copy(alpha = 0.45f)
+                                                        else Color.Transparent
+                                                    )
                                                     .clickable(enabled = !isAssigned) { toggleUnit(!isChecked) }
-                                                    .padding(vertical = 2.dp),
+                                                    .padding(horizontal = 4.dp, vertical = 3.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Checkbox(
@@ -2820,7 +2865,7 @@ private fun CheckoutSheet(
                                                     onCheckedChange = { if (!isAssigned) toggleUnit(it) },
                                                     colors = CheckboxDefaults.colors(
                                                         checkedColor = CaixaColors.BrandOrange,
-                                                        disabledCheckedColor = CaixaColors.CashGreen.copy(alpha = 0.5f)
+                                                        disabledCheckedColor = CaixaColors.CashGreen
                                                     ),
                                                     modifier = Modifier.size(34.dp)
                                                 )
@@ -2828,7 +2873,9 @@ private fun CheckoutSheet(
                                                 Text(
                                                     text = unit.label,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = if (isAssigned) CaixaColors.InkSecondary else CaixaColors.InkPrimary,
+                                                    color = if (isAssigned) CaixaColors.CashGreenDark else CaixaColors.InkPrimary,
+                                                    fontWeight = if (isAssigned) FontWeight.SemiBold else FontWeight.Normal,
+                                                    textDecoration = if (isAssigned) TextDecoration.LineThrough else TextDecoration.None,
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f)
@@ -2836,15 +2883,15 @@ private fun CheckoutSheet(
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 if (isAssigned) {
                                                     Surface(
-                                                        color = CaixaColors.CashGreenSoft,
+                                                        color = CaixaColors.CashGreen,
                                                         shape = RoundedCornerShape(999.dp)
                                                     ) {
                                                         Text(
                                                             text = "Pago",
                                                             style = MaterialTheme.typography.labelSmall,
-                                                            color = CaixaColors.CashGreenDark,
-                                                            fontWeight = FontWeight.Bold,
-                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                                         )
                                                     }
                                                 } else {
@@ -2968,7 +3015,8 @@ private fun CheckoutSheet(
                                         payment = DraftPayment(
                                             amountCents = amount,
                                             paymentMethod = splitPaymentMethod.label,
-                                            note = effectiveNote
+                                            note = effectiveNote,
+                                            paidUnitKeys = selectedUnitKeys
                                         ),
                                         unitKeys = selectedUnitKeys
                                     )
@@ -2977,7 +3025,6 @@ private fun CheckoutSheet(
                                     shareNoteAutoFilled = false
                                     splitCashReceivedText = ""
                                     selectedUnitKeys = emptySet()
-                                    showItemPicker = false
                                 },
                                 enabled = !isSaving && isShareAmountValid && !hasInvalidSplitCash && !isSplitCashInsufficient,
                                 colors = ButtonDefaults.buttonColors(

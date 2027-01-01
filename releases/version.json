@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "1.8.0",
+  "versionCode": 10,
+  "versionName": "1.9.0",
   "apkUrl": "https://github.com/joaovictor0902/caixa-lanchonete/raw/main/releases/CaixaLanchonete.apk",
-  "changelog": "• Calculadora embutida ao escolher Dinheiro: some notas/moedas (ex: 50 + 10 + 2) com atalhos rápidos (+2 a +200, Exato) e troco automático em todas as telas\n• Pedidos pendentes e parciais agora ficam sempre fixados no topo da aba Vendas\n• Mantém 100% dos seus preços editados e vendas salvas"
+  "changelog": "• Produtos iguais agora são sempre agrupados (ex.: 3x X Tudo) na comanda, no fechamento e na aba Vendas\n• Ao Dividir ou Pagar Parcial, todos os itens aparecem separados 1 a 1 automaticamente\n• Os itens já pagos ficam marcados em verde, riscados e com selo Pago — inclusive se fechar e voltar depois\n• Migração segura do banco (v4 → v5): mantém 100% dos seus preços editados e vendas salvas"
 }

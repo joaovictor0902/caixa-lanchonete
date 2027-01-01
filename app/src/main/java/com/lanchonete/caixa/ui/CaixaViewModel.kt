@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.lanchonete.caixa.model.CaixaRepository
 import com.lanchonete.caixa.model.CartLineItem
+import com.lanchonete.caixa.model.CartLineMerger
 import com.lanchonete.caixa.model.CurrencyUtils
 import com.lanchonete.caixa.model.DraftPayment
 import com.lanchonete.caixa.model.ItemCategory
@@ -56,7 +57,7 @@ class CaixaViewModel(
     private val appUpdater: AppUpdater? = null
 ) : ViewModel() {
 
-    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.8.0"
+    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.9.0"
 
     val allMenuItems: StateFlow<List<MenuItem>> = repository.observeAllMenuItems()
         .stateIn(
@@ -363,8 +364,8 @@ class CaixaViewModel(
         }
     }
 
-    fun addLanche(item: MenuItem) {
-        val newLine = CartLineItem(
+    fun addLanche(item: MenuItem): String {
+        val candidate = CartLineItem(
             lineId = UUID.randomUUID().toString(),
             menuItemId = item.id,
             code = item.code,
@@ -374,7 +375,16 @@ class CaixaViewModel(
             addons = emptyList(),
             category = item.category
         )
-        _cartItems.update { current -> current + newLine }
+        var survivingId = candidate.lineId
+        _cartItems.update { current ->
+            val (merged, targetId) = CartLineMerger.mergeWithTarget(
+                items = current + candidate,
+                preferredLineId = candidate.lineId
+            )
+            survivingId = targetId ?: candidate.lineId
+            merged
+        }
+        return survivingId
     }
 
     fun incrementLineQuantity(lineId: String) {
@@ -423,34 +433,60 @@ class CaixaViewModel(
         }
     }
 
-    fun addAddonToLine(lineId: String, addon: MenuItem) {
+    fun addAddonToLine(
+        lineId: String,
+        addon: MenuItem,
+        splitSingleUnit: Boolean = false
+    ): String? {
+        var survivingId: String? = null
         _cartItems.update { current ->
-            current.map { line ->
-                if (line.lineId != lineId) {
-                    line
-                } else {
-                    val existing = line.addons.find { it.menuItemId == addon.id }
-                    val updatedAddons = if (existing != null) {
-                        line.addons.map {
-                            if (it.menuItemId == addon.id) it.copy(quantity = it.quantity + 1) else it
-                        }
+            var preferredId: String = lineId
+            val expanded = buildList {
+                current.forEach { line ->
+                    if (line.lineId != lineId) {
+                        add(line)
                     } else {
-                        line.addons + SelectedAddon(
-                            menuItemId = addon.id,
-                            name = addon.name,
-                            unitPriceCents = addon.priceCents,
-                            quantity = 1
-                        )
+                        val existing = line.addons.find { it.menuItemId == addon.id }
+                        val updatedAddons = if (existing != null) {
+                            line.addons.map {
+                                if (it.menuItemId == addon.id) it.copy(quantity = it.quantity + 1) else it
+                            }
+                        } else {
+                            line.addons + SelectedAddon(
+                                menuItemId = addon.id,
+                                name = addon.name,
+                                unitPriceCents = addon.priceCents,
+                                quantity = 1
+                            )
+                        }
+                        if (splitSingleUnit && line.quantity > 1) {
+                            val newUnitId = UUID.randomUUID().toString()
+                            preferredId = newUnitId
+                            add(line.copy(quantity = line.quantity - 1))
+                            add(
+                                line.copy(
+                                    lineId = newUnitId,
+                                    quantity = 1,
+                                    addons = updatedAddons
+                                )
+                            )
+                        } else {
+                            add(line.copy(addons = updatedAddons))
+                        }
                     }
-                    line.copy(addons = updatedAddons)
                 }
             }
+            val (merged, targetId) = CartLineMerger.mergeWithTarget(expanded, preferredLineId = preferredId)
+            survivingId = targetId
+            merged
         }
+        return survivingId
     }
 
-    fun decrementAddonFromLine(lineId: String, addonMenuItemId: Long) {
+    fun decrementAddonFromLine(lineId: String, addonMenuItemId: Long): String? {
+        var survivingId: String? = null
         _cartItems.update { current ->
-            current.map { line ->
+            val updated = current.map { line ->
                 if (line.lineId != lineId) {
                     line
                 } else {
@@ -465,19 +501,28 @@ class CaixaViewModel(
                     line.copy(addons = updatedAddons)
                 }
             }
+            val (merged, targetId) = CartLineMerger.mergeWithTarget(updated, preferredLineId = lineId)
+            survivingId = targetId
+            merged
         }
+        return survivingId
     }
 
-    fun removeAddonFromLine(lineId: String, addonMenuItemId: Long) {
+    fun removeAddonFromLine(lineId: String, addonMenuItemId: Long): String? {
+        var survivingId: String? = null
         _cartItems.update { current ->
-            current.map { line ->
+            val updated = current.map { line ->
                 if (line.lineId != lineId) {
                     line
                 } else {
                     line.copy(addons = line.addons.filterNot { it.menuItemId == addonMenuItemId })
                 }
             }
+            val (merged, targetId) = CartLineMerger.mergeWithTarget(updated, preferredLineId = lineId)
+            survivingId = targetId
+            merged
         }
+        return survivingId
     }
 
     fun clearCart() {
@@ -504,7 +549,7 @@ class CaixaViewModel(
         customerName: String = _orderNameDraft.value,
         onSuccess: () -> Unit = {}
     ) {
-        val snapshot = _cartItems.value
+        val snapshot = CartLineMerger.merge(_cartItems.value)
         if (snapshot.isEmpty() || _isSavingSale.value) return
         val totalCents = snapshot.sumOf { it.lineTotalCents }
         val cleanCustomerName = customerName.replace('\n', ' ').replace('\r', ' ').trim().take(60)
@@ -657,6 +702,7 @@ class CaixaViewModel(
         amountCents: Long,
         paymentMethod: String,
         note: String = "",
+        paidUnitKeys: Set<String> = emptySet(),
         onSuccess: () -> Unit = {}
     ) {
         if (amountCents <= 0L) return
@@ -666,7 +712,8 @@ class CaixaViewModel(
                     orderId = orderId,
                     amountCents = amountCents,
                     paymentMethod = paymentMethod,
-                    note = note
+                    note = note,
+                    paidUnitKeys = paidUnitKeys
                 )
             }
                 .onSuccess {

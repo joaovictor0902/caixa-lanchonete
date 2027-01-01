@@ -78,11 +78,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lanchonete.caixa.model.CurrencyUtils
+import com.lanchonete.caixa.model.OrderLineMapper
 import com.lanchonete.caixa.model.ProductSalesCount
 import com.lanchonete.caixa.model.SaleOrderWithLines
 import com.lanchonete.caixa.ui.theme.CaixaColors
@@ -863,12 +865,13 @@ fun SalesReportScreen(
         PartialPaymentSheet(
             order = livePartialOrder,
             onDismiss = { partialPayOrderId = null },
-            onRegisterPayment = { amountCents, method, note, onReset ->
+            onRegisterPayment = { amountCents, method, note, paidUnitKeys, onReset ->
                 viewModel.addPartialPayment(
                     orderId = livePartialOrder.orderId,
                     amountCents = amountCents,
                     paymentMethod = method,
                     note = note,
+                    paidUnitKeys = paidUnitKeys,
                     onSuccess = onReset
                 )
             }
@@ -1132,8 +1135,8 @@ private fun OrderHistoryCard(
     onEditOrderClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
-    val groupedLines = remember(order.lines) {
-        order.lines.groupBy { it.parentLineKey }
+    val mergedLines = remember(order.lines) {
+        OrderLineMapper.toCartItems(order.lines)
     }
     val mainItemsCount = remember(order.lines) {
         order.lines.filterNot { it.isAddon }.sumOf { it.quantity }
@@ -1260,36 +1263,32 @@ private fun OrderHistoryCard(
                     HorizontalDivider(color = CaixaColors.OutlineWarm)
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Lista de produtos deste pedido
+                    // Lista de produtos deste pedido (iguais sempre agrupados: ex. 3x X Tudo)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        groupedLines.values.forEach { group ->
-                            val mainLines = group.filterNot { it.isAddon }
-                            val addonLines = group.filter { it.isAddon }
-
-                            mainLines.forEach { line ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    val codePrefix = if (line.code.isNotBlank()) "${line.code} - " else ""
-                                    Text(
-                                        text = "${line.quantity}x $codePrefix${line.name}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = CaixaColors.InkPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = CurrencyUtils.formatBrl(line.subtotalCents),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = CaixaColors.InkPrimary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                        mergedLines.forEach { line ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                val codePrefix = if (line.code.isNotBlank()) "${line.code} - " else ""
+                                Text(
+                                    text = "${line.quantity}x $codePrefix${line.name}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = CaixaColors.InkPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = CurrencyUtils.formatBrl(line.basePriceCents * line.quantity),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = CaixaColors.InkPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
 
-                            addonLines.forEach { addon ->
+                            line.addons.forEach { addon ->
+                                val totalAddonQty = addon.quantity * line.quantity
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1297,7 +1296,7 @@ private fun OrderHistoryCard(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "+ ${addon.quantity}x Adicional ${addon.name}",
+                                        text = "+ ${totalAddonQty}x Adicional ${addon.name}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = CaixaColors.BrandOrange,
                                         fontWeight = FontWeight.SemiBold,
@@ -1305,7 +1304,7 @@ private fun OrderHistoryCard(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = CurrencyUtils.formatBrl(addon.subtotalCents),
+                                        text = CurrencyUtils.formatBrl(addon.subtotalCents * line.quantity),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = CaixaColors.InkSecondary,
                                         fontWeight = FontWeight.Bold
@@ -1530,19 +1529,18 @@ private fun OrderHistoryCard(
     }
 }
 
-private data class OrderUnitOption(
-    val unitKey: String,
-    val label: String,
-    val shortName: String,
-    val amountCents: Long
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PartialPaymentSheet(
     order: SaleOrderWithLines,
     onDismiss: () -> Unit,
-    onRegisterPayment: (amountCents: Long, paymentMethod: String, note: String, onSuccess: () -> Unit) -> Unit
+    onRegisterPayment: (
+        amountCents: Long,
+        paymentMethod: String,
+        note: String,
+        paidUnitKeys: Set<String>,
+        onSuccess: () -> Unit
+    ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var peopleCount by remember { mutableIntStateOf(2) }
@@ -1551,53 +1549,15 @@ private fun PartialPaymentSheet(
     var noteAutoFilled by remember { mutableStateOf(false) }
     var selectedMethod by remember { mutableStateOf("PIX") }
     var cashReceivedText by remember { mutableStateOf("") }
-    var showItemPicker by remember { mutableStateOf(false) }
+    var showItemPicker by remember { mutableStateOf(true) }
     var selectedUnitKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var localPaidUnitKeys by remember(order.orderId) { mutableStateOf<Set<String>>(emptySet()) }
 
     val orderUnits = remember(order.lines) {
-        val grouped = order.lines.groupBy { it.parentLineKey }
-        buildList {
-            grouped.forEach { (groupKey, group) ->
-                val mainLines = group.filterNot { it.isAddon }
-                val addonLines = group.filter { it.isAddon }
-                val totalAddonsCents = addonLines.sumOf { it.subtotalCents }
-                val totalMainQty = mainLines.sumOf { it.quantity }
-                val addonSummary = if (addonLines.isNotEmpty()) {
-                    " + " + addonLines.joinToString(", ") { "${it.quantity}x ${it.name}" }
-                } else ""
-
-                if (mainLines.isNotEmpty() && totalMainQty > 0) {
-                    val baseAddonPerUnit = totalAddonsCents / totalMainQty
-                    val addonRemainder = (totalAddonsCents % totalMainQty).toInt()
-                    var groupUnitIndex = 0
-                    mainLines.forEach { main ->
-                        val codePrefix = if (main.code.isNotBlank()) "${main.code} - " else ""
-                        for (u in 1..main.quantity) {
-                            val unitAddonCents = baseAddonPerUnit + (if (groupUnitIndex < addonRemainder) 1L else 0L)
-                            groupUnitIndex += 1
-                            val unitSuffix = if (main.quantity > 1) " ($u/${main.quantity})" else ""
-                            add(
-                                OrderUnitOption(
-                                    unitKey = "${groupKey}#${main.id}#$u",
-                                    label = "$codePrefix${main.name}$addonSummary$unitSuffix",
-                                    shortName = main.name,
-                                    amountCents = main.unitPriceCents + unitAddonCents
-                                )
-                            )
-                        }
-                    }
-                } else {
-                    add(
-                        OrderUnitOption(
-                            unitKey = "${groupKey}#group",
-                            label = group.joinToString(", ") { "${it.quantity}x ${it.name}" },
-                            shortName = group.firstOrNull()?.name ?: "Item",
-                            amountCents = group.sumOf { it.subtotalCents }
-                        )
-                    )
-                }
-            }
-        }
+        OrderLineMapper.toSeparatedUnits(order.lines)
+    }
+    val paidUnitKeys = remember(order.payments, localPaidUnitKeys) {
+        order.paidUnitKeys + localPaidUnitKeys
     }
 
     val remainingCents = order.remainingCents
@@ -1895,138 +1855,188 @@ private fun PartialPaymentSheet(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (selectedUnitKeys.isNotEmpty()) {
-                                "Itens (${selectedUnitKeys.size})"
-                            } else {
-                                "Escolher itens"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (showItemPicker || selectedUnitKeys.isNotEmpty()) {
-                                CaixaColors.BrandOrange
-                            } else {
-                                CaixaColors.InkPrimary
-                            },
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Icon(
-                            imageVector = if (showItemPicker) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = null,
-                            tint = if (showItemPicker || selectedUnitKeys.isNotEmpty()) {
-                                CaixaColors.BrandOrange
-                            } else {
-                                CaixaColors.InkSecondary
-                            },
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = {
-                        amountText = formatReportCentsPlain(remainingCents)
-                        selectedUnitKeys = emptySet()
-                        if (noteAutoFilled) {
-                            noteText = ""
-                            noteAutoFilled = false
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    color = CaixaColors.CashGreenSoft,
-                    border = BorderStroke(1.dp, CaixaColors.CashGreen.copy(alpha = 0.5f)),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = "Restante (${CurrencyUtils.formatBrl(remainingCents)})",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CaixaColors.CashGreenDark,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(visible = showItemPicker) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = CaixaColors.AppBackground,
-                    border = BorderStroke(1.dp, CaixaColors.OutlineWarm),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                    ) {
-                        orderUnits.forEachIndexed { idx, unit ->
-                            if (idx > 0) HorizontalDivider(color = CaixaColors.OutlineWarm)
-                            val isChecked = unit.unitKey in selectedUnitKeys
-                            val toggleUnit: (Boolean) -> Unit = { checked ->
-                                val nextKeys = if (checked) {
-                                    selectedUnitKeys + unit.unitKey
-                                } else {
-                                    selectedUnitKeys - unit.unitKey
-                                }
-                                selectedUnitKeys = nextKeys
-                                val selectedUnits = orderUnits.filter { it.unitKey in nextKeys }
-                                val sumCents = selectedUnits.sumOf { it.amountCents }
-                                amountText = if (sumCents > 0L) formatReportCentsPlain(sumCents) else ""
-                                if (noteText.isBlank() || noteAutoFilled) {
-                                    noteText = when {
-                                        selectedUnits.isEmpty() -> ""
-                                        selectedUnits.size <= 2 ->
-                                            selectedUnits.joinToString(", ") { it.shortName }
-                                        else -> "${selectedUnits.size} itens"
-                                    }
-                                    noteAutoFilled = selectedUnits.isNotEmpty()
-                                }
+                                Text(
+                                    text = if (selectedUnitKeys.isNotEmpty()) {
+                                        "Itens (${selectedUnitKeys.size}/${orderUnits.size})"
+                                    } else {
+                                        "Itens separados (${orderUnits.size})"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (showItemPicker || selectedUnitKeys.isNotEmpty()) {
+                                        CaixaColors.BrandOrange
+                                    } else {
+                                        CaixaColors.InkPrimary
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = if (showItemPicker) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = if (showItemPicker || selectedUnitKeys.isNotEmpty()) {
+                                        CaixaColors.BrandOrange
+                                    } else {
+                                        CaixaColors.InkSecondary
+                                    },
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
-                            Row(
+                        }
+
+                        Surface(
+                            onClick = {
+                                amountText = formatReportCentsPlain(remainingCents)
+                                selectedUnitKeys = emptySet()
+                                if (noteAutoFilled) {
+                                    noteText = ""
+                                    noteAutoFilled = false
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = CaixaColors.CashGreenSoft,
+                            border = BorderStroke(1.dp, CaixaColors.CashGreen.copy(alpha = 0.5f)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { toggleUnit(!isChecked) }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(horizontal = 8.dp, vertical = 8.dp)
                             ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = toggleUnit,
-                                    colors = CheckboxDefaults.colors(checkedColor = CaixaColors.BrandOrange),
-                                    modifier = Modifier.size(34.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = unit.label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CaixaColors.InkPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = CurrencyUtils.formatBrl(unit.amountCents),
+                                    text = "Restante (${CurrencyUtils.formatBrl(remainingCents)})",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = CaixaColors.InkPrimary,
-                                    fontWeight = FontWeight.Bold
+                                    color = CaixaColors.CashGreenDark,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
-                }
-            }
+
+                    AnimatedVisibility(visible = showItemPicker) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = CaixaColors.AppBackground,
+                            border = BorderStroke(1.dp, CaixaColors.OutlineWarm),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            ) {
+                                val paidUnitsCount = orderUnits.count { it.unitKey in paidUnitKeys }
+                                if (paidUnitsCount > 0) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Pagos: $paidUnitsCount/${orderUnits.size}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = CaixaColors.CashGreenDark,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                        Text(
+                                            text = "Faltam: ${orderUnits.size - paidUnitsCount}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = CaixaColors.BrandOrange,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                    HorizontalDivider(color = CaixaColors.OutlineWarm)
+                                }
+                                orderUnits.forEachIndexed { idx, unit ->
+                                    if (idx > 0) HorizontalDivider(color = CaixaColors.OutlineWarm)
+                                    val isPaidUnit = unit.unitKey in paidUnitKeys
+                                    val isChecked = unit.unitKey in selectedUnitKeys
+                                    val toggleUnit: (Boolean) -> Unit = { checked ->
+                                        val nextKeys = if (checked) {
+                                            selectedUnitKeys + unit.unitKey
+                                        } else {
+                                            selectedUnitKeys - unit.unitKey
+                                        }
+                                        selectedUnitKeys = nextKeys
+                                        val selectedUnits = orderUnits.filter { it.unitKey in nextKeys }
+                                        val sumCents = selectedUnits.sumOf { it.amountCents }
+                                        amountText = if (sumCents > 0L) formatReportCentsPlain(sumCents) else ""
+                                        if (noteText.isBlank() || noteAutoFilled) {
+                                            noteText = when {
+                                                selectedUnits.isEmpty() -> ""
+                                                selectedUnits.size <= 2 ->
+                                                    selectedUnits.joinToString(", ") { it.shortName }
+                                                else -> "${selectedUnits.size} itens"
+                                            }
+                                            noteAutoFilled = selectedUnits.isNotEmpty()
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (isPaidUnit) CaixaColors.CashGreenSoft.copy(alpha = 0.45f)
+                                                else Color.Transparent
+                                            )
+                                            .clickable(enabled = !isPaidUnit) { toggleUnit(!isChecked) }
+                                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = isChecked || isPaidUnit,
+                                            enabled = !isPaidUnit,
+                                            onCheckedChange = { if (!isPaidUnit) toggleUnit(it) },
+                                            colors = CheckboxDefaults.colors(
+                                                checkedColor = CaixaColors.BrandOrange,
+                                                disabledCheckedColor = CaixaColors.CashGreen
+                                            ),
+                                            modifier = Modifier.size(34.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = unit.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isPaidUnit) CaixaColors.CashGreenDark else CaixaColors.InkPrimary,
+                                            fontWeight = if (isPaidUnit) FontWeight.SemiBold else FontWeight.Normal,
+                                            textDecoration = if (isPaidUnit) TextDecoration.LineThrough else TextDecoration.None,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        if (isPaidUnit) {
+                                            Surface(
+                                                color = CaixaColors.CashGreen,
+                                                shape = RoundedCornerShape(999.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Pago",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = CurrencyUtils.formatBrl(unit.amountCents),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = CaixaColors.InkPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -2153,13 +2163,16 @@ private fun PartialPaymentSheet(
                     val amount = parsedAmountCents ?: return@Button
                     val effectiveNote = noteText.trim()
                         .ifEmpty { "Pessoa ${order.payments.size + 1}" }
-                    onRegisterPayment(amount, selectedMethod, effectiveNote) {
+                    val paidKeysSnapshot = selectedUnitKeys
+                    onRegisterPayment(amount, selectedMethod, effectiveNote, paidKeysSnapshot) {
+                        if (paidKeysSnapshot.isNotEmpty()) {
+                            localPaidUnitKeys = localPaidUnitKeys + paidKeysSnapshot
+                        }
                         amountText = ""
                         noteText = ""
                         noteAutoFilled = false
                         cashReceivedText = ""
                         selectedUnitKeys = emptySet()
-                        showItemPicker = false
                     }
                 },
                 enabled = isAmountValid && !hasInvalidCash && !isCashInsufficient,

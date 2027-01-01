@@ -970,4 +970,123 @@ class CaixaLogicTest {
         assertEquals(1, summary.partiallyPaidOrdersCount)
         assertEquals(2, summary.paidOrdersCount)
     }
+
+    @Test
+    fun cartLineMerger_mergesIdenticalProductsAndAddons_andSeparatesAllForPartialPayment() {
+        val xTudo1 = CartLineItem(
+            lineId = "l1",
+            menuItemId = 16L,
+            code = "16",
+            name = "X Tudo",
+            basePriceCents = 3500L,
+            quantity = 1,
+            addons = emptyList(),
+            category = ItemCategory.LANCHE
+        )
+        val xTudo2 = xTudo1.copy(lineId = "l2")
+        val xTudo3 = xTudo1.copy(lineId = "l3")
+        val xTudoComOvo1 = xTudo1.copy(
+            lineId = "l4",
+            addons = listOf(SelectedAddon(101L, "Ovo", 500L, 1))
+        )
+        val xTudoComOvo2 = xTudo1.copy(
+            lineId = "l5",
+            addons = listOf(SelectedAddon(101L, "Ovo", 500L, 1))
+        )
+
+        val merged = com.lanchonete.caixa.model.CartLineMerger.merge(
+            listOf(xTudo1, xTudo2, xTudoComOvo1, xTudo3, xTudoComOvo2)
+        )
+
+        assertEquals(2, merged.size)
+        assertEquals(3, merged[0].quantity)
+        assertEquals("X Tudo", merged[0].name)
+        assertTrue(merged[0].addons.isEmpty())
+        assertEquals(10500L, merged[0].lineTotalCents)
+
+        assertEquals(2, merged[1].quantity)
+        assertEquals("X Tudo", merged[1].name)
+        assertEquals(1, merged[1].addons.single().quantity)
+        assertEquals(8000L, merged[1].lineTotalCents)
+
+        // When paying partially, every single unit is separated 1-by-1
+        val separated = com.lanchonete.caixa.model.CartLineMerger.expandToSeparatedUnits(merged)
+        assertEquals(5, separated.size)
+        assertEquals("1x 16 - X Tudo (1/3)", separated[0].label)
+        assertEquals(3500L, separated[0].amountCents)
+        assertEquals("1x 16 - X Tudo (2/3)", separated[1].label)
+        assertEquals("1x 16 - X Tudo (3/3)", separated[2].label)
+        assertEquals("1x 16 - X Tudo + Ovo (1/2)", separated[3].label)
+        assertEquals(4000L, separated[3].amountCents)
+        assertEquals("1x 16 - X Tudo + Ovo (2/2)", separated[4].label)
+        assertEquals(18500L, separated.sumOf { it.amountCents })
+    }
+
+    @Test
+    fun orderLineMapper_mergesLegacyDuplicateSavedLines_andSeparatesAllForPartialPayment() {
+        val legacySavedLines = listOf(
+            SaleOrderLine(1L, 50L, 16L, "16", "X Tudo", ItemCategory.LANCHE, 3500L, 1, "k1", false),
+            SaleOrderLine(2L, 50L, 16L, "16", "X Tudo", ItemCategory.LANCHE, 3500L, 1, "k2", false),
+            SaleOrderLine(3L, 50L, 16L, "16", "X Tudo", ItemCategory.LANCHE, 3500L, 1, "k3", false),
+            SaleOrderLine(4L, 50L, 201L, "B01", "Coca Lata", ItemCategory.BEBIDA, 600L, 2, "k4", false)
+        )
+
+        val merged = OrderLineMapper.toCartItems(legacySavedLines)
+        assertEquals(2, merged.size)
+        assertEquals(3, merged[0].quantity)
+        assertEquals("X Tudo", merged[0].name)
+        assertEquals(2, merged[1].quantity)
+        assertEquals("Coca Lata", merged[1].name)
+
+        val separated = OrderLineMapper.toSeparatedUnits(legacySavedLines)
+        assertEquals(5, separated.size)
+        assertEquals("1x 16 - X Tudo (1/3)", separated[0].label)
+        assertEquals("1x 16 - X Tudo (3/3)", separated[2].label)
+        assertEquals("1x B01 - Coca Lata (1/2)", separated[3].label)
+        assertEquals("1x B01 - Coca Lata (2/2)", separated[4].label)
+        assertEquals(
+            legacySavedLines.sumOf { it.subtotalCents },
+            separated.sumOf { it.amountCents }
+        )
+    }
+
+    @Test
+    fun partialPayment_paidUnitKeys_roundTripsAndMarksPaidSeparatedUnits() {
+        val encoded = CurrencyUtils.encodeUnitKeys(setOf("line-1#1", " line-1#2 ", "", "line-1#1"))
+        val decoded = CurrencyUtils.decodeUnitKeys(encoded)
+        assertEquals(setOf("line-1#1", "line-1#2"), decoded)
+        assertEquals(emptySet<String>(), CurrencyUtils.decodeUnitKeys(""))
+
+        val lines = listOf(
+            SaleOrderLine(1L, 77L, 16L, "16", "X Tudo", ItemCategory.LANCHE, 3500L, 3, "line-1", false)
+        )
+        val separated = OrderLineMapper.toSeparatedUnits(lines)
+        assertEquals(listOf("line-1#1", "line-1#2", "line-1#3"), separated.map { it.unitKey })
+
+        val order = SaleOrderWithLines(
+            orderId = 77L,
+            createdAtMillis = 10_000L,
+            totalCents = 10500L,
+            paymentMethod = "Parcial (PIX)",
+            lines = lines,
+            isPaid = false,
+            paidAmountCents = 3500L,
+            payments = listOf(
+                SalePayment(
+                    id = 1L,
+                    orderId = 77L,
+                    amountCents = 3500L,
+                    paymentMethod = "PIX",
+                    note = "X Tudo",
+                    paidAtMillis = 10_100L,
+                    paidUnitKeys = setOf("line-1#1")
+                )
+            )
+        )
+
+        assertEquals(setOf("line-1#1"), order.paidUnitKeys)
+        assertTrue(separated[0].unitKey in order.paidUnitKeys)
+        assertFalse(separated[1].unitKey in order.paidUnitKeys)
+        assertFalse(separated[2].unitKey in order.paidUnitKeys)
+    }
 }

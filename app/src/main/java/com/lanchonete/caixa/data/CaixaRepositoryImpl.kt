@@ -148,7 +148,8 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
                                 amountCents = applied,
                                 paymentMethod = p.paymentMethod.trim().ifEmpty { "Dinheiro" },
                                 note = p.note.trim(),
-                                paidAtMillis = now + idx
+                                paidAtMillis = now + idx,
+                                paidUnitKeys = CurrencyUtils.encodeUnitKeys(p.paidUnitKeys)
                             )
                         )
                     }
@@ -201,7 +202,8 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
                                 amountCents = applied,
                                 paymentMethod = p.paymentMethod.trim().ifEmpty { "Dinheiro" },
                                 note = p.note.trim(),
-                                paidAtMillis = now + idx
+                                paidAtMillis = now + idx,
+                                paidUnitKeys = CurrencyUtils.encodeUnitKeys(p.paidUnitKeys)
                             )
                         )
                     }
@@ -294,7 +296,8 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
         orderId: Long,
         amountCents: Long,
         paymentMethod: String,
-        note: String
+        note: String,
+        paidUnitKeys: Set<String>
     ) {
         require(amountCents > 0L) { "O valor do pagamento parcial deve ser maior que zero." }
 
@@ -315,7 +318,8 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
                     amountCents = applied,
                     paymentMethod = cleanMethod,
                     note = note.trim(),
-                    paidAtMillis = System.currentTimeMillis()
+                    paidAtMillis = System.currentTimeMillis(),
+                    paidUnitKeys = CurrencyUtils.encodeUnitKeys(paidUnitKeys)
                 )
             )
 

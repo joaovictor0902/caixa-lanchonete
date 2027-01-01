@@ -71,7 +71,8 @@ data class SaleOrderLine(
 data class DraftPayment(
     val amountCents: Long,
     val paymentMethod: String,
-    val note: String = ""
+    val note: String = "",
+    val paidUnitKeys: Set<String> = emptySet()
 )
 
 data class SalePayment(
@@ -80,7 +81,8 @@ data class SalePayment(
     val amountCents: Long,
     val paymentMethod: String,
     val note: String = "",
-    val paidAtMillis: Long = 0L
+    val paidAtMillis: Long = 0L,
+    val paidUnitKeys: Set<String> = emptySet()
 )
 
 data class SaleOrderWithLines(
@@ -109,6 +111,9 @@ data class SaleOrderWithLines(
 
     val isPartiallyPaid: Boolean
         get() = !isPaid && effectivePaidCents in 1L until totalCents
+
+    val paidUnitKeys: Set<String>
+        get() = payments.flatMap { it.paidUnitKeys }.toSet()
 }
 
 data class ProductSalesCount(
@@ -156,7 +161,8 @@ interface CaixaRepository {
         orderId: Long,
         amountCents: Long,
         paymentMethod: String,
-        note: String = ""
+        note: String = "",
+        paidUnitKeys: Set<String> = emptySet()
     )
     suspend fun markOrderPaid(orderId: Long, paymentMethod: String)
     suspend fun updateOrderCustomerName(orderId: Long, customerName: String)
@@ -196,6 +202,25 @@ object CurrencyUtils {
         val reais = safe / 100
         val rem = safe % 100
         return if (rem == 0L) "$reais,00" else String.format(brLocale, "%d,%02d", reais, rem)
+    }
+
+    fun encodeUnitKeys(keys: Set<String>): String {
+        if (keys.isEmpty()) return ""
+        return keys
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString("\n")
+    }
+
+    fun decodeUnitKeys(raw: String): Set<String> {
+        if (raw.isBlank()) return emptySet()
+        return raw
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
     }
 
     fun evaluateCashExpressionToCents(expression: String): CashCalcEvaluation? {
@@ -508,12 +533,130 @@ object CurrencyUtils {
     }
 }
 
+data class SeparatedOrderUnit(
+    val unitKey: String,
+    val label: String,
+    val shortName: String,
+    val amountCents: Long
+)
+
+object CartLineMerger {
+    private data class AddonSignature(
+        val menuItemId: Long,
+        val name: String,
+        val unitPriceCents: Long,
+        val quantity: Int
+    )
+
+    private data class LineMergeKey(
+        val menuItemId: Long,
+        val code: String,
+        val name: String,
+        val basePriceCents: Long,
+        val category: ItemCategory,
+        val addons: List<AddonSignature>
+    )
+
+    fun normalizeAddons(addons: List<SelectedAddon>): List<SelectedAddon> {
+        if (addons.isEmpty()) return emptyList()
+        return addons
+            .filter { it.quantity > 0 }
+            .groupBy { Triple(it.menuItemId, it.name, it.unitPriceCents) }
+            .map { (key, group) ->
+                SelectedAddon(
+                    menuItemId = key.first,
+                    name = key.second,
+                    unitPriceCents = key.third,
+                    quantity = group.sumOf { it.quantity }
+                )
+            }
+            .sortedWith(compareBy<SelectedAddon>({ it.menuItemId }, { it.name }, { it.unitPriceCents }))
+    }
+
+    private fun keyFor(line: CartLineItem): LineMergeKey {
+        val normalized = normalizeAddons(line.addons)
+        return LineMergeKey(
+            menuItemId = line.menuItemId,
+            code = line.code,
+            name = line.name,
+            basePriceCents = line.basePriceCents,
+            category = line.category,
+            addons = normalized.map {
+                AddonSignature(
+                    menuItemId = it.menuItemId,
+                    name = it.name,
+                    unitPriceCents = it.unitPriceCents,
+                    quantity = it.quantity
+                )
+            }
+        )
+    }
+
+    fun merge(items: List<CartLineItem>): List<CartLineItem> =
+        mergeWithTarget(items, preferredLineId = null).first
+
+    fun mergeWithTarget(
+        items: List<CartLineItem>,
+        preferredLineId: String?
+    ): Pair<List<CartLineItem>, String?> {
+        if (items.isEmpty()) return emptyList<CartLineItem>() to null
+        val buckets = LinkedHashMap<LineMergeKey, CartLineItem>()
+        var survivingTargetId: String? = null
+
+        items.forEach { rawLine ->
+            if (rawLine.quantity <= 0) return@forEach
+            val normalizedLine = rawLine.copy(addons = normalizeAddons(rawLine.addons))
+            val key = keyFor(normalizedLine)
+            val existing = buckets[key]
+            if (existing == null) {
+                buckets[key] = normalizedLine
+                if (rawLine.lineId == preferredLineId) {
+                    survivingTargetId = normalizedLine.lineId
+                }
+            } else {
+                val merged = existing.copy(quantity = existing.quantity + normalizedLine.quantity)
+                buckets[key] = merged
+                if (rawLine.lineId == preferredLineId || existing.lineId == preferredLineId) {
+                    survivingTargetId = merged.lineId
+                }
+            }
+        }
+
+        return buckets.values.toList() to survivingTargetId
+    }
+
+    fun expandToSeparatedUnits(items: List<CartLineItem>): List<SeparatedOrderUnit> {
+        val merged = merge(items)
+        return buildList {
+            merged.forEach { line ->
+                val codePrefix = if (line.code.isNotBlank()) "${line.code} - " else ""
+                val addonSummary = if (line.addons.isNotEmpty()) {
+                    " + " + line.addons.joinToString(", ") {
+                        if (it.quantity > 1) "${it.quantity}x ${it.name}" else it.name
+                    }
+                } else ""
+                for (u in 1..line.quantity) {
+                    val unitSuffix = if (line.quantity > 1) " ($u/${line.quantity})" else ""
+                    add(
+                        SeparatedOrderUnit(
+                            unitKey = "${line.lineId}#$u",
+                            label = "1x $codePrefix${line.name}$addonSummary$unitSuffix",
+                            shortName = line.name,
+                            amountCents = line.unitTotalCents
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
 object OrderLineMapper {
     fun toCartItems(lines: List<SaleOrderLine>): List<CartLineItem> {
         if (lines.isEmpty()) return emptyList()
         val grouped = lines.groupBy { it.parentLineKey }
         var syntheticCounter = 0
-        return buildList {
+        val rawItems = buildList {
             grouped.forEach { (groupKey, groupLines) ->
                 val mainLines = groupLines.filterNot { it.isAddon }
                 val addonLines = groupLines.filter { it.isAddon }
@@ -593,5 +736,10 @@ object OrderLineMapper {
                 }
             }
         }
+        return CartLineMerger.merge(rawItems)
+    }
+
+    fun toSeparatedUnits(lines: List<SaleOrderLine>): List<SeparatedOrderUnit> {
+        return CartLineMerger.expandToSeparatedUnits(toCartItems(lines))
     }
 }

@@ -2,19 +2,25 @@
 
 Aplicativo Android nativo (Kotlin + Jetpack Compose Material 3 + Room SQLite) **offline-first** para o caixa do **Wilson Lanches**, com operação local completa (sem fotos nos produtos — apenas número, nome, ingredientes e valor em `R$`) e **verificação/atualização direta dentro do aplicativo** quando houver internet.
 
-## Download do APK (v1.8.0)
+## Download do APK (v1.9.0)
 
 - **Download direto:** [CaixaLanchonete.apk](https://github.com/joaovictor0902/caixa-lanchonete/raw/main/releases/CaixaLanchonete.apk)
-- **Página da Release:** [v1.8.0](https://github.com/joaovictor0902/caixa-lanchonete/releases/tag/v1.8.0)
-- **Tamanho:** 1,6 MB (`1.631.141` bytes — otimizado com R8)
-- **SHA-256:** `fa72cb72aa142e6d85788ea95c59e1823a265835a71efd9300564020809b5da5`
-- **Versão:** `1.8.0` (`versionCode = 9`) — mantém o mesmo certificado de assinatura das versões `1.0.0` a `1.7.0`, preservando 100% dos preços editados, produtos ativos/inativos e vendas salvas ao atualizar por cima (banco v4 inalterado).
+- **Página da Release:** [v1.9.0](https://github.com/joaovictor0902/caixa-lanchonete/releases/tag/v1.9.0)
+- **Tamanho:** 1,6 MB (`1.631.145` bytes — otimizado com R8)
+- **SHA-256:** `86194143f08bd5a09b370685162d4f606a56ede0cd9aca0499da75ef9d045775`
+- **Versão:** `1.9.0` (`versionCode = 10`) — mantém o mesmo certificado de assinatura das versões `1.0.0` a `1.8.0` e migração Room segura (`MIGRATION_4_5`), preservando 100% dos preços editados, produtos ativos/inativos e vendas salvas ao atualizar por cima.
 
 ### Como instalar / atualizar no celular Android (7.0+)
-- **Quem já está na `v1.1.0` a `v1.7.0`:** basta abrir o aplicativo com internet e confirmar **`Atualizar agora`** no aviso automático na tela inicial (ou tocar em **`v1.7.0 • Atualizar`** no topo do Caixa).
+- **Quem já está na `v1.1.0` a `v1.8.0`:** basta abrir o aplicativo com internet e confirmar **`Atualizar agora`** no aviso automático na tela inicial (ou tocar em **`v1.8.0 • Atualizar`** no topo do Caixa).
 - **Instalação manual:** baixe o arquivo `CaixaLanchonete.apk` pelo link acima, abra no gerenciador de arquivos e permita a instalação desta fonte se o Android solicitar.
 
 ---
+
+## Novidades da v1.9.0
+
+- **Produtos iguais sempre agrupados (`ex.: 3x X Tudo`):** ao tocar várias vezes no mesmo lanche ou bebida (ou ao combinar itens com exatamente os mesmos adicionais), a comanda, o fechamento e a aba **Vendas** (incluindo pedidos antigos) agrupam tudo automaticamente em uma única linha com a quantidade somada. Se você usar a faixa rápida de adicionais em um item com quantidade maior que 1, ele separa apenas 1 unidade para receber o adicional mantendo o restante agrupado.
+- **Tudo separado 1 a 1 ao pagar parcialmente:** ao abrir **`Dividir / Parcial`** (no Caixa) ou **`+ Pagar Parcial`** (na aba Vendas), a lista de **Itens separados** já abre automaticamente mostrando cada unidade separada (`1x 16 - X Tudo (1/3)`, `(2/3)`, `(3/3)`) com seus adicionais individuais corretos.
+- **Itens pagos marcados e salvos:** ao pagar um ou mais itens na divisão, eles ficam destacados em verde, riscados e com selo **`Pago`** (com contador **`Pagos: X/Y • Faltam: Z`**) — e essa marcação fica **salva no banco (`MIGRATION_4_5`)**, então mesmo fechando o pedido e voltando depois em **`+ Pagar Parcial`** ou **`Alterar pedido`**, tudo o que já foi pago continua marcado.
 
 ## Novidades da v1.8.0
 
@@ -73,7 +79,7 @@ Aplicativo Android nativo (Kotlin + Jetpack Compose Material 3 + Room SQLite) **
 - Controles **`- qty +`** direto no card (com seletor **"Remover qual ...?"** se houver variações com adicionais diferentes) e botão **`Remover`** na faixa rápida de adicionais.
 - Adicionais rápidos (1 toque para o último lanche) ou botão **`+ Adicional`** em cada lanche da comanda (oculto automaticamente nas bebidas).
 - Botão **`Dividir`** na barra do carrinho e fechamento em grade 2×2 (**`Pago agora`**, **`Dividir / Parcial`**, **`Pago adiantado`**, **`Pendente`**), com divisão igual, seleção por itens consumidos, valor livre e calculadora opcional de **troco**.
-- Verificação automática e manual de atualizações no cabeçalho (**`v1.8.0 • Atualizar`**).
+- Verificação automática e manual de atualizações no cabeçalho (**`v1.9.0 • Atualizar`**).
 
 ### 2. Vendas
 - Filtro por período: **Hoje**, **Ontem** ou **Tudo**.
