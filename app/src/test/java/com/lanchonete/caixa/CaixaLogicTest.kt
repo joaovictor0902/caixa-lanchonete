@@ -4,6 +4,7 @@ import com.lanchonete.caixa.data.InitialMenuSeed
 import com.lanchonete.caixa.model.CartLineItem
 import com.lanchonete.caixa.model.CurrencyUtils
 import com.lanchonete.caixa.model.ItemCategory
+import com.lanchonete.caixa.model.OrderLineMapper
 import com.lanchonete.caixa.model.SaleOrderLine
 import com.lanchonete.caixa.model.SaleOrderWithLines
 import com.lanchonete.caixa.model.SalePayment
@@ -784,5 +785,66 @@ class CaixaLogicTest {
 
         val trimmed = unnamed.copy(customerName = "  família  ")
         assertEquals("Pedido #4 (família)", trimmed.displayTitle)
+    }
+
+    @Test
+    fun orderLineMapper_roundTripsMultiQtyAddonsAndDrinksWithExactTotals() {
+        val savedLines = listOf(
+            SaleOrderLine(1L, 7L, 15L, "15", "X Bacon", ItemCategory.LANCHE, 2800L, 3, "k_bacon", false),
+            SaleOrderLine(2L, 7L, 101L, "", "Ovo", ItemCategory.ADICIONAL, 500L, 6, "k_bacon", true),
+            SaleOrderLine(3L, 7L, 102L, "", "Bacon", ItemCategory.ADICIONAL, 500L, 3, "k_bacon", true),
+            SaleOrderLine(4L, 7L, 201L, "B01", "Coca 2L", ItemCategory.BEBIDA, 1600L, 2, "k_coca", false)
+        )
+
+        val cartItems = OrderLineMapper.toCartItems(savedLines)
+
+        assertEquals(2, cartItems.size)
+        val baconLine = cartItems[0]
+        assertEquals("k_bacon", baconLine.lineId)
+        assertEquals(15L, baconLine.menuItemId)
+        assertEquals("15", baconLine.code)
+        assertEquals(ItemCategory.LANCHE, baconLine.category)
+        assertEquals(3, baconLine.quantity)
+        assertEquals(2, baconLine.addons.size)
+        assertEquals(2, baconLine.addons.first { it.name == "Ovo" }.quantity)
+        assertEquals(1, baconLine.addons.first { it.name == "Bacon" }.quantity)
+        assertEquals(12900L, baconLine.lineTotalCents)
+
+        val drinkLine = cartItems[1]
+        assertEquals("k_coca", drinkLine.lineId)
+        assertEquals("B01", drinkLine.code)
+        assertEquals(ItemCategory.BEBIDA, drinkLine.category)
+        assertEquals(2, drinkLine.quantity)
+        assertTrue(drinkLine.addons.isEmpty())
+        assertEquals(3200L, drinkLine.lineTotalCents)
+
+        assertEquals(
+            savedLines.sumOf { it.subtotalCents },
+            cartItems.sumOf { it.lineTotalCents }
+        )
+    }
+
+    @Test
+    fun orderLineMapper_unevenAddonCount_splitsUnitsPreservingExactTotal() {
+        val savedLines = listOf(
+            SaleOrderLine(10L, 8L, 15L, "15", "X Bacon", ItemCategory.LANCHE, 2800L, 2, "k_uneven", false),
+            SaleOrderLine(11L, 8L, 101L, "", "Ovo", ItemCategory.ADICIONAL, 500L, 3, "k_uneven", true)
+        )
+
+        val cartItems = OrderLineMapper.toCartItems(savedLines)
+
+        assertEquals(2, cartItems.size)
+        assertEquals(1, cartItems[0].quantity)
+        assertEquals(2, cartItems[0].addons.single().quantity)
+        assertEquals(3800L, cartItems[0].lineTotalCents)
+
+        assertEquals(1, cartItems[1].quantity)
+        assertEquals(1, cartItems[1].addons.single().quantity)
+        assertEquals(3300L, cartItems[1].lineTotalCents)
+
+        assertEquals(
+            savedLines.sumOf { it.subtotalCents },
+            cartItems.sumOf { it.lineTotalCents }
+        )
     }
 }

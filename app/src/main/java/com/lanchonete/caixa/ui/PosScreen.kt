@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Group
@@ -97,6 +98,7 @@ import com.lanchonete.caixa.model.CurrencyUtils
 import com.lanchonete.caixa.model.DraftPayment
 import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.MenuItem
+import com.lanchonete.caixa.model.SaleOrderWithLines
 import com.lanchonete.caixa.ui.theme.CaixaColors
 import java.text.Normalizer
 import java.util.Locale
@@ -146,7 +148,10 @@ private fun formatCentsPlain(cents: Long): String {
 }
 
 @Composable
-fun PosScreen(viewModel: CaixaViewModel) {
+fun PosScreen(
+    viewModel: CaixaViewModel,
+    onEditOrderSaved: () -> Unit = {}
+) {
     val activeLanches by viewModel.activeLanches.collectAsStateWithLifecycle()
     val activeBebidas by viewModel.activeBebidas.collectAsStateWithLifecycle()
     val activeAddons by viewModel.activeAddons.collectAsStateWithLifecycle()
@@ -159,6 +164,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
     val isAdvancePaidDraft by viewModel.isAdvancePaidDraft.collectAsStateWithLifecycle()
     val advancePaymentMethodDraft by viewModel.advancePaymentMethodDraft.collectAsStateWithLifecycle()
     val orderNameDraft by viewModel.orderNameDraft.collectAsStateWithLifecycle()
+    val editingOrder by viewModel.editingOrder.collectAsStateWithLifecycle()
     val updateState by viewModel.updateUiState.collectAsStateWithLifecycle()
 
     val focusManager = LocalFocusManager.current
@@ -171,6 +177,12 @@ fun PosScreen(viewModel: CaixaViewModel) {
     var checkoutStartInSplitMode by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var showOrderNameDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(editingOrder?.orderId) {
+        if (editingOrder != null) {
+            isComandaExpanded = true
+        }
+    }
 
     val allSellableItems = remember(activeLanches, activeBebidas) {
         activeLanches + activeBebidas
@@ -349,6 +361,59 @@ fun PosScreen(viewModel: CaixaViewModel) {
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        val activeEdit = editingOrder
+        if (activeEdit != null) {
+            Surface(
+                color = CaixaColors.WarningAmberSoft,
+                border = BorderStroke(1.dp, CaixaColors.BrandOrange),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Editando ${activeEdit.displayTitle}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = CaixaColors.WarningAmberInk,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val prevStatus = when {
+                            activeEdit.isPaid -> "Pago (${activeEdit.paymentMethod})"
+                            activeEdit.isPartiallyPaid -> "Parcial (Pago ${CurrencyUtils.formatBrl(activeEdit.effectivePaidCents)})"
+                            else -> "Pendente"
+                        }
+                        Text(
+                            text = "Anterior: ${CurrencyUtils.formatBrl(activeEdit.totalCents)} • $prevStatus",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CaixaColors.WarningAmberInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            viewModel.cancelEditingOrder()
+                            isComandaExpanded = false
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "Cancelar",
+                            color = CaixaColors.DangerRed,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
                 }
             }
@@ -704,7 +769,11 @@ fun PosScreen(viewModel: CaixaViewModel) {
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Toque em um lanche para iniciar",
+                                text = if (editingOrder != null) {
+                                    "Adicione ao menos 1 item ou cancele a edição"
+                                } else {
+                                    "Toque em um lanche para iniciar"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = CaixaColors.InkSecondary
                             )
@@ -799,7 +868,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Finalizar",
+                                text = if (editingOrder != null) "Salvar" else "Finalizar",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.ExtraBold,
@@ -842,6 +911,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
 
     // Sheet de finalização da venda e cálculo de troco
     if (showCheckoutSheet && cartItems.isNotEmpty()) {
+        val activeEditSnapshot = editingOrder
         CheckoutSheet(
             cartItems = cartItems,
             totalCents = cartTotalCents,
@@ -851,6 +921,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
             initialStartInSplitMode = checkoutStartInSplitMode,
             orderName = orderNameDraft,
             onOrderNameChange = viewModel::updateOrderNameDraft,
+            editingOrder = activeEditSnapshot,
             onDismiss = {
                 if (!isSavingSale) {
                     showCheckoutSheet = false
@@ -858,6 +929,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
                 }
             },
             onConfirmSale = { paymentMethod, isPaid, isAdvancePayment ->
+                val wasEditing = activeEditSnapshot != null
                 viewModel.finalizeSale(
                     paymentMethod = paymentMethod,
                     isPaid = isPaid,
@@ -867,9 +939,13 @@ fun PosScreen(viewModel: CaixaViewModel) {
                     showCheckoutSheet = false
                     checkoutStartInSplitMode = false
                     isComandaExpanded = false
+                    if (wasEditing) {
+                        onEditOrderSaved()
+                    }
                 }
             },
             onConfirmSplitSale = { payments, isAdvancePayment ->
+                val wasEditing = activeEditSnapshot != null
                 viewModel.finalizeSale(
                     paymentMethod = "Dividido",
                     isPaid = false,
@@ -880,6 +956,9 @@ fun PosScreen(viewModel: CaixaViewModel) {
                     showCheckoutSheet = false
                     checkoutStartInSplitMode = false
                     isComandaExpanded = false
+                    if (wasEditing) {
+                        onEditOrderSaved()
+                    }
                 }
             }
         )
@@ -1890,6 +1969,7 @@ private fun CheckoutSheet(
     initialStartInSplitMode: Boolean = false,
     orderName: String = "",
     onOrderNameChange: (String) -> Unit = {},
+    editingOrder: SaleOrderWithLines? = null,
     onDismiss: () -> Unit,
     onConfirmSale: (paymentMethod: String, isPaid: Boolean, isAdvancePayment: Boolean) -> Unit,
     onConfirmSplitSale: (payments: List<DraftPayment>, isAdvancePayment: Boolean) -> Unit
@@ -1899,19 +1979,29 @@ private fun CheckoutSheet(
         mutableStateOf(
             when {
                 initialStartInSplitMode -> CheckoutPaymentStatus.SPLIT_PARTIAL
+                editingOrder != null && (editingOrder.isPartiallyPaid || editingOrder.payments.size > 1) ->
+                    CheckoutPaymentStatus.SPLIT_PARTIAL
+                editingOrder != null && !editingOrder.isPaid -> CheckoutPaymentStatus.PENDING
+                editingOrder != null && editingOrder.isAdvancePayment -> CheckoutPaymentStatus.ADVANCE_PAID
+                editingOrder != null -> CheckoutPaymentStatus.PAID_NOW
                 initialIsAdvancePaid -> CheckoutPaymentStatus.ADVANCE_PAID
                 else -> CheckoutPaymentStatus.PAID_NOW
             }
         )
     }
     var selectedPayment by remember {
+        val methodFromEdit = editingOrder?.let { edit ->
+            PaymentOption.entries.find {
+                it.label.equals(edit.paymentMethod, ignoreCase = true)
+            }
+        }
         mutableStateOf(
-            if (initialIsAdvancePaid) {
-                PaymentOption.entries.find {
+            when {
+                methodFromEdit != null -> methodFromEdit
+                initialIsAdvancePaid -> PaymentOption.entries.find {
                     it.label.equals(initialAdvancePaymentMethod, ignoreCase = true)
                 } ?: PaymentOption.PIX
-            } else {
-                PaymentOption.DINHEIRO
+                else -> PaymentOption.DINHEIRO
             }
         )
     }
@@ -1941,7 +2031,29 @@ private fun CheckoutSheet(
             }
         }
     }
-    var splitEntries by remember { mutableStateOf<List<SplitDraftEntry>>(emptyList()) }
+    var splitEntries by remember {
+        val initialEntries = editingOrder?.payments?.let { savedPayments ->
+            var remainingBudget = totalCents
+            buildList {
+                savedPayments.forEach { sp ->
+                    if (remainingBudget <= 0L || sp.amountCents <= 0L) return@forEach
+                    val applied = sp.amountCents.coerceAtMost(remainingBudget)
+                    remainingBudget -= applied
+                    add(
+                        SplitDraftEntry(
+                            payment = DraftPayment(
+                                amountCents = applied,
+                                paymentMethod = sp.paymentMethod,
+                                note = sp.note
+                            ),
+                            unitKeys = emptySet()
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+        mutableStateOf(initialEntries)
+    }
     var peopleCount by remember { mutableIntStateOf(2) }
     var shareAmountText by remember { mutableStateOf("") }
     var shareNoteText by remember { mutableStateOf("") }
@@ -2025,7 +2137,11 @@ private fun CheckoutSheet(
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = if (isSplitMode) "Dividir / Pagamento Parcial" else "Finalizar Venda",
+                text = when {
+                    editingOrder != null -> "Salvar Alterações — ${editingOrder.displayTitle}"
+                    isSplitMode -> "Dividir / Pagamento Parcial"
+                    else -> "Finalizar Venda"
+                },
                 style = MaterialTheme.typography.headlineSmall
             )
             Spacer(modifier = Modifier.height(10.dp))
@@ -2164,6 +2280,123 @@ private fun CheckoutSheet(
                         fontWeight = FontWeight.ExtraBold,
                         color = CaixaColors.CashGreenDark
                     )
+                }
+            }
+
+            if (editingOrder != null) {
+                val diffCents = totalCents - editingOrder.totalCents
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CaixaColors.SurfaceWarm,
+                    border = BorderStroke(1.dp, CaixaColors.OutlineStrong),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Valor anterior:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CaixaColors.InkSecondary
+                            )
+                            Text(
+                                text = CurrencyUtils.formatBrl(editingOrder.totalCents),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = CaixaColors.InkPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (diffCents > 0L) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Diferença (acréscimo):",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CaixaColors.BrandOrange,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "+ ${CurrencyUtils.formatBrl(diffCents)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = CaixaColors.BrandOrange,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            if (editingOrder.isPaid && paymentStatus != CheckoutPaymentStatus.SPLIT_PARTIAL) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val priorEntries = if (editingOrder.payments.isNotEmpty()) {
+                                            editingOrder.payments.map { sp ->
+                                                SplitDraftEntry(
+                                                    payment = DraftPayment(
+                                                        amountCents = sp.amountCents,
+                                                        paymentMethod = sp.paymentMethod,
+                                                        note = sp.note
+                                                    ),
+                                                    unitKeys = emptySet()
+                                                )
+                                            }
+                                        } else {
+                                            listOf(
+                                                SplitDraftEntry(
+                                                    payment = DraftPayment(
+                                                        amountCents = editingOrder.totalCents,
+                                                        paymentMethod = selectedPayment.label,
+                                                        note = "Pago anteriormente"
+                                                    ),
+                                                    unitKeys = emptySet()
+                                                )
+                                            )
+                                        }
+                                        splitEntries = priorEntries
+                                        paymentStatus = CheckoutPaymentStatus.SPLIT_PARTIAL
+                                    },
+                                    border = BorderStroke(1.dp, CaixaColors.BrandOrange),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Manter ${CurrencyUtils.formatBrl(editingOrder.totalCents)} pagos e deixar ${CurrencyUtils.formatBrl(diffCents)} pendente",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CaixaColors.BrandOrange,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        } else if (diffCents < 0L) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Diferença (redução):",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CaixaColors.CashGreenDark,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "- ${CurrencyUtils.formatBrl(-diffCents)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = CaixaColors.CashGreenDark,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -3077,10 +3310,19 @@ private fun CheckoutSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             val confirmLabel = when {
+                isSaving && editingOrder != null -> "Salvando alterações..."
                 isSaving && isSplitMode && remainingCents > 0L -> "Salvando parcial..."
                 isSaving && isPending -> "Salvando pedido..."
                 isSaving -> "Registrando venda..."
                 isSplitMode && splitEntries.isEmpty() -> "Registre ao menos 1 pagamento acima"
+                editingOrder != null && isSplitMode && remainingCents == 0L ->
+                    "Salvar Alterações (Quitado) — ${CurrencyUtils.formatBrl(totalCents)}"
+                editingOrder != null && isSplitMode ->
+                    "Salvar Parcial (Falta ${CurrencyUtils.formatBrl(remainingCents)})"
+                editingOrder != null && isPending ->
+                    "Salvar Pedido Pendente — ${CurrencyUtils.formatBrl(totalCents)}"
+                editingOrder != null ->
+                    "Salvar Alterações — ${CurrencyUtils.formatBrl(totalCents)}"
                 isSplitMode && remainingCents == 0L ->
                     "Concluir Venda Quitada — ${CurrencyUtils.formatBrl(totalCents)}"
                 isSplitMode ->

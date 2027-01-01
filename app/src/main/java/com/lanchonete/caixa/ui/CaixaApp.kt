@@ -185,8 +185,14 @@ fun CaixaApp(viewModel: CaixaViewModel) {
                 .consumeWindowInsets(innerPadding)
         ) {
             when (currentTab) {
-                AppDestination.CAIXA -> PosScreen(viewModel = viewModel)
-                AppDestination.VENDAS -> SalesReportScreen(viewModel = viewModel)
+                AppDestination.CAIXA -> PosScreen(
+                    viewModel = viewModel,
+                    onEditOrderSaved = { currentTab = AppDestination.VENDAS }
+                )
+                AppDestination.VENDAS -> SalesReportScreen(
+                    viewModel = viewModel,
+                    onNavigateToCaixa = { currentTab = AppDestination.CAIXA }
+                )
                 AppDestination.CARDAPIO -> MenuManageScreen(viewModel = viewModel)
             }
         }

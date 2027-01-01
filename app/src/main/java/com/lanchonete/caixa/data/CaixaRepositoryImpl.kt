@@ -133,40 +133,7 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
 
             val orderId = dao.insertOrder(orderEntity)
 
-            val lines = buildList {
-                cartItems.forEach { item ->
-                    add(
-                        SaleOrderLineEntity(
-                            orderId = orderId,
-                            menuItemId = item.menuItemId,
-                            code = item.code,
-                            name = item.name,
-                            category = item.category.name,
-                            unitPriceCents = item.basePriceCents,
-                            quantity = item.quantity,
-                            parentLineKey = item.lineId,
-                            isAddon = false
-                        )
-                    )
-                    item.addons.forEach { addon ->
-                        add(
-                            SaleOrderLineEntity(
-                                orderId = orderId,
-                                menuItemId = addon.menuItemId,
-                                code = "",
-                                name = addon.name,
-                                category = ItemCategory.ADICIONAL.name,
-                                unitPriceCents = addon.unitPriceCents,
-                                quantity = addon.quantity * item.quantity,
-                                parentLineKey = item.lineId,
-                                isAddon = true
-                            )
-                        )
-                    }
-                }
-            }
-
-            dao.insertOrderLines(lines)
+            dao.insertOrderLines(buildOrderLineEntities(orderId, cartItems))
 
             if (initialPayments.isNotEmpty()) {
                 var remainingBudget = totalCents
@@ -192,6 +159,134 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
             }
 
             orderId
+        }
+    }
+
+    override suspend fun updateOrder(
+        orderId: Long,
+        cartItems: List<CartLineItem>,
+        paymentMethod: String,
+        isPaid: Boolean,
+        isAdvancePayment: Boolean,
+        payments: List<DraftPayment>,
+        customerName: String
+    ) {
+        require(cartItems.isNotEmpty()) { "O pedido não pode estar vazio." }
+        require(cartItems.all { it.quantity > 0 }) { "Quantidade de item inválida." }
+        require(cartItems.all { line -> line.addons.all { it.quantity > 0 } }) {
+            "Quantidade de adicional inválida."
+        }
+        require(payments.all { it.amountCents > 0L }) {
+            "O valor de cada pagamento deve ser maior que zero."
+        }
+
+        val cleanCustomerName = sanitizeCustomerName(customerName)
+
+        db.withTransaction {
+            val existing = dao.getOrderById(orderId)
+                ?: throw IllegalArgumentException("Pedido #$orderId não encontrado.")
+            val totalCents = cartItems.sumOf { it.lineTotalCents }
+            val now = System.currentTimeMillis()
+
+            if (payments.isNotEmpty()) {
+                var remainingBudget = totalCents
+                val cappedPayments = buildList {
+                    payments.forEachIndexed { idx, p ->
+                        if (remainingBudget <= 0L) return@forEachIndexed
+                        val applied = p.amountCents.coerceAtMost(remainingBudget)
+                        remainingBudget -= applied
+                        add(
+                            SaleOrderPaymentEntity(
+                                orderId = existing.id,
+                                amountCents = applied,
+                                paymentMethod = p.paymentMethod.trim().ifEmpty { "Dinheiro" },
+                                note = p.note.trim(),
+                                paidAtMillis = now + idx
+                            )
+                        )
+                    }
+                }
+                val clampedPaid = cappedPayments.sumOf { it.amountCents }.coerceIn(0L, totalCents)
+                val finalIsPaid = clampedPaid >= totalCents
+                val finalAdvance = finalIsPaid && isAdvancePayment
+                val summaryMethod = CurrencyUtils.formatPaymentSummaryLabel(
+                    cappedPayments.map { it.paymentMethod },
+                    isFullyPaid = finalIsPaid
+                )
+                dao.updateOrderHeader(
+                    orderId = existing.id,
+                    totalCents = totalCents,
+                    paymentMethod = summaryMethod,
+                    isPaid = finalIsPaid,
+                    isAdvancePayment = finalAdvance,
+                    paidAmountCents = clampedPaid,
+                    customerName = cleanCustomerName
+                )
+                dao.deleteOrderLinesByOrderId(existing.id)
+                dao.insertOrderLines(buildOrderLineEntities(existing.id, cartItems))
+                dao.deleteOrderPaymentsByOrderId(existing.id)
+                if (cappedPayments.isNotEmpty()) {
+                    dao.insertOrderPayments(cappedPayments)
+                }
+            } else {
+                val normalizedPayment = if (!isPaid) {
+                    paymentMethod.trim().ifEmpty { "A pagar" }
+                } else {
+                    paymentMethod.trim().ifEmpty { "Dinheiro" }
+                }
+                val normalizedAdvance = isPaid && isAdvancePayment
+                val finalPaidCents = if (isPaid) totalCents else 0L
+                dao.updateOrderHeader(
+                    orderId = existing.id,
+                    totalCents = totalCents,
+                    paymentMethod = normalizedPayment,
+                    isPaid = isPaid,
+                    isAdvancePayment = normalizedAdvance,
+                    paidAmountCents = finalPaidCents,
+                    customerName = cleanCustomerName
+                )
+                dao.deleteOrderLinesByOrderId(existing.id)
+                dao.insertOrderLines(buildOrderLineEntities(existing.id, cartItems))
+                dao.deleteOrderPaymentsByOrderId(existing.id)
+            }
+        }
+    }
+
+    private fun buildOrderLineEntities(
+        orderId: Long,
+        cartItems: List<CartLineItem>
+    ): List<SaleOrderLineEntity> {
+        return buildList {
+            cartItems.forEach { item ->
+                add(
+                    SaleOrderLineEntity(
+                        orderId = orderId,
+                        menuItemId = item.menuItemId,
+                        code = item.code,
+                        name = item.name,
+                        category = item.category.name,
+                        unitPriceCents = item.basePriceCents,
+                        quantity = item.quantity,
+                        parentLineKey = item.lineId,
+                        isAddon = false
+                    )
+                )
+                item.addons.forEach { addon ->
+                    add(
+                        SaleOrderLineEntity(
+                            orderId = orderId,
+                            menuItemId = addon.menuItemId,
+                            code = "",
+                            name = addon.name,
+                            category = ItemCategory.ADICIONAL.name,
+                            unitPriceCents = addon.unitPriceCents,
+                            quantity = addon.quantity * item.quantity,
+                            parentLineKey = item.lineId,
+                            isAddon = true
+                        )
+                    )
+                }
+            }
         }
     }
 

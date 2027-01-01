@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "1.6.0",
+  "versionCode": 8,
+  "versionName": "1.7.0",
   "apkUrl": "https://github.com/joaovictor0902/caixa-lanchonete/raw/main/releases/CaixaLanchonete.apk",
-  "changelog": "• Agora você pode colocar nome nos pedidos (ex.: Pedido #4 (família)) direto no Caixa ou ao editar na aba Vendas\n• Migração segura do banco (v3 → v4) mantendo 100% dos seus preços editados, produtos e vendas anteriores"
+  "changelog": "• Nova função Alterar pedido para editar pedidos já finalizados, parciais ou pendentes direto no Caixa\n• Mantém o mesmo número do pedido, data/hora, comparativo de diferença e 100% dos seus preços editados e vendas"
 }

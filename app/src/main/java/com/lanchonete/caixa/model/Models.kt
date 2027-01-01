@@ -160,6 +160,15 @@ interface CaixaRepository {
     )
     suspend fun markOrderPaid(orderId: Long, paymentMethod: String)
     suspend fun updateOrderCustomerName(orderId: Long, customerName: String)
+    suspend fun updateOrder(
+        orderId: Long,
+        cartItems: List<CartLineItem>,
+        paymentMethod: String,
+        isPaid: Boolean = true,
+        isAdvancePayment: Boolean = false,
+        payments: List<DraftPayment> = emptyList(),
+        customerName: String = ""
+    )
     suspend fun deleteOrder(orderId: Long)
     suspend fun clearOrdersInRange(startMillis: Long, endMillis: Long)
 }
@@ -360,5 +369,93 @@ object CurrencyUtils {
             addonsBreakdown = addonsBreakdown,
             orders = orders
         )
+    }
+}
+
+object OrderLineMapper {
+    fun toCartItems(lines: List<SaleOrderLine>): List<CartLineItem> {
+        if (lines.isEmpty()) return emptyList()
+        val grouped = lines.groupBy { it.parentLineKey }
+        var syntheticCounter = 0
+        return buildList {
+            grouped.forEach { (groupKey, groupLines) ->
+                val mainLines = groupLines.filterNot { it.isAddon }
+                val addonLines = groupLines.filter { it.isAddon }
+                if (mainLines.isEmpty()) return@forEach
+
+                val firstMain = mainLines.first()
+                val mainQty = firstMain.quantity.coerceAtLeast(1)
+                val evenAddons = addonLines.all { it.quantity % mainQty == 0 }
+
+                if (evenAddons) {
+                    syntheticCounter += 1
+                    add(
+                        CartLineItem(
+                            lineId = groupKey.ifBlank { "edit_${firstMain.id}_$syntheticCounter" },
+                            menuItemId = firstMain.menuItemId,
+                            code = firstMain.code,
+                            name = firstMain.name,
+                            basePriceCents = firstMain.unitPriceCents,
+                            quantity = mainQty,
+                            addons = addonLines.mapNotNull { addon ->
+                                val perUnit = addon.quantity / mainQty
+                                if (perUnit <= 0) null
+                                else SelectedAddon(
+                                    menuItemId = addon.menuItemId,
+                                    name = addon.name,
+                                    unitPriceCents = addon.unitPriceCents,
+                                    quantity = perUnit
+                                )
+                            },
+                            category = firstMain.category
+                        )
+                    )
+                } else {
+                    for (u in 0 until mainQty) {
+                        syntheticCounter += 1
+                        val unitAddons = addonLines.mapNotNull { addon ->
+                            val base = addon.quantity / mainQty
+                            val rem = addon.quantity % mainQty
+                            val unitQty = base + (if (u < rem) 1 else 0)
+                            if (unitQty <= 0) null
+                            else SelectedAddon(
+                                menuItemId = addon.menuItemId,
+                                name = addon.name,
+                                unitPriceCents = addon.unitPriceCents,
+                                quantity = unitQty
+                            )
+                        }
+                        add(
+                            CartLineItem(
+                                lineId = "${groupKey.ifBlank { "edit_${firstMain.id}" }}_u${u + 1}_$syntheticCounter",
+                                menuItemId = firstMain.menuItemId,
+                                code = firstMain.code,
+                                name = firstMain.name,
+                                basePriceCents = firstMain.unitPriceCents,
+                                quantity = 1,
+                                addons = unitAddons,
+                                category = firstMain.category
+                            )
+                        )
+                    }
+                }
+
+                mainLines.drop(1).forEach { extra ->
+                    syntheticCounter += 1
+                    add(
+                        CartLineItem(
+                            lineId = "${groupKey.ifBlank { "edit" }}_extra_${extra.id}_$syntheticCounter",
+                            menuItemId = extra.menuItemId,
+                            code = extra.code,
+                            name = extra.name,
+                            basePriceCents = extra.unitPriceCents,
+                            quantity = extra.quantity.coerceAtLeast(1),
+                            addons = emptyList(),
+                            category = extra.category
+                        )
+                    )
+                }
+            }
+        }
     }
 }

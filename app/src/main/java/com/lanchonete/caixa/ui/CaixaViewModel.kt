@@ -9,6 +9,8 @@ import com.lanchonete.caixa.model.CurrencyUtils
 import com.lanchonete.caixa.model.DraftPayment
 import com.lanchonete.caixa.model.ItemCategory
 import com.lanchonete.caixa.model.MenuItem
+import com.lanchonete.caixa.model.OrderLineMapper
+import com.lanchonete.caixa.model.SaleOrderWithLines
 import com.lanchonete.caixa.model.SalesSummary
 import com.lanchonete.caixa.model.SelectedAddon
 import com.lanchonete.caixa.update.AppUpdateInfo
@@ -54,7 +56,7 @@ class CaixaViewModel(
     private val appUpdater: AppUpdater? = null
 ) : ViewModel() {
 
-    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.6.0"
+    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.7.0"
 
     val allMenuItems: StateFlow<List<MenuItem>> = repository.observeAllMenuItems()
         .stateIn(
@@ -164,6 +166,9 @@ class CaixaViewModel(
 
     private val _orderNameDraft = MutableStateFlow("")
     val orderNameDraft: StateFlow<String> = _orderNameDraft.asStateFlow()
+
+    private val _editingOrder = MutableStateFlow<SaleOrderWithLines?>(null)
+    val editingOrder: StateFlow<SaleOrderWithLines?> = _editingOrder.asStateFlow()
 
     private val _updateUiState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateUiState: StateFlow<UpdateUiState> = _updateUiState.asStateFlow()
@@ -328,6 +333,36 @@ class CaixaViewModel(
         }
     }
 
+    fun hasUnsavedCartForOtherOrder(targetOrderId: Long): Boolean {
+        return _cartItems.value.isNotEmpty() && _editingOrder.value?.orderId != targetOrderId
+    }
+
+    fun startEditingOrder(order: SaleOrderWithLines) {
+        _editingOrder.value = order
+        _cartItems.value = OrderLineMapper.toCartItems(order.lines)
+        _orderNameDraft.value = order.customerName
+        _isAdvancePaidDraft.value = order.isPaid && order.isAdvancePayment
+        val matchedMethod = listOf("PIX", "Dinheiro", "Cartão").firstOrNull {
+            it.equals(order.paymentMethod, ignoreCase = true)
+        }
+        if (matchedMethod != null) {
+            _advancePaymentMethodDraft.value = matchedMethod
+        }
+        _searchQuery.value = ""
+        _userMessage.value = "Editando ${order.displayTitle}"
+    }
+
+    fun cancelEditingOrder(silent: Boolean = false) {
+        _editingOrder.value = null
+        _cartItems.value = emptyList()
+        _orderNameDraft.value = ""
+        _isAdvancePaidDraft.value = false
+        _searchQuery.value = ""
+        if (!silent) {
+            _userMessage.value = "Edição cancelada"
+        }
+    }
+
     fun addLanche(item: MenuItem) {
         val newLine = CartLineItem(
             lineId = UUID.randomUUID().toString(),
@@ -364,7 +399,7 @@ class CaixaViewModel(
             becameEmpty = updated.isEmpty()
             updated
         }
-        if (becameEmpty) {
+        if (becameEmpty && _editingOrder.value == null) {
             _isAdvancePaidDraft.value = false
             _orderNameDraft.value = ""
         }
@@ -382,7 +417,7 @@ class CaixaViewModel(
             becameEmpty = updated.isEmpty()
             updated
         }
-        if (becameEmpty) {
+        if (becameEmpty && _editingOrder.value == null) {
             _isAdvancePaidDraft.value = false
             _orderNameDraft.value = ""
         }
@@ -446,11 +481,18 @@ class CaixaViewModel(
     }
 
     fun clearCart() {
-        _isAdvancePaidDraft.value = false
-        _orderNameDraft.value = ""
+        val isEditing = _editingOrder.value != null
+        if (!isEditing) {
+            _isAdvancePaidDraft.value = false
+            _orderNameDraft.value = ""
+        }
         if (_cartItems.value.isNotEmpty()) {
             _cartItems.value = emptyList()
-            _userMessage.value = "Pedido limpo"
+            _userMessage.value = if (isEditing) {
+                "Itens removidos — escolha os novos itens ou cancele a edição"
+            } else {
+                "Pedido limpo"
+            }
         }
     }
 
@@ -466,11 +508,59 @@ class CaixaViewModel(
         if (snapshot.isEmpty() || _isSavingSale.value) return
         val totalCents = snapshot.sumOf { it.lineTotalCents }
         val cleanCustomerName = customerName.replace('\n', ' ').replace('\r', ' ').trim().take(60)
+        val targetEdit = _editingOrder.value
 
         viewModelScope.launch {
             _isSavingSale.value = true
             try {
-                if (initialPayments.isNotEmpty()) {
+                if (targetEdit != null) {
+                    val hasSplitPayments = initialPayments.isNotEmpty()
+                    val paidCents = if (hasSplitPayments) {
+                        initialPayments.sumOf { it.amountCents }.coerceIn(0L, totalCents)
+                    } else if (isPaid) {
+                        totalCents
+                    } else {
+                        0L
+                    }
+                    val finalIsPaid = if (hasSplitPayments) paidCents >= totalCents else isPaid
+                    val effectiveAdvance = finalIsPaid && isAdvancePayment
+                    val summaryMethod = if (hasSplitPayments) {
+                        CurrencyUtils.formatPaymentSummaryLabel(
+                            methods = initialPayments.map { it.paymentMethod },
+                            isFullyPaid = finalIsPaid
+                        )
+                    } else {
+                        paymentMethod
+                    }
+                    repository.updateOrder(
+                        orderId = targetEdit.orderId,
+                        cartItems = snapshot,
+                        paymentMethod = summaryMethod,
+                        isPaid = finalIsPaid,
+                        isAdvancePayment = effectiveAdvance,
+                        payments = initialPayments,
+                        customerName = cleanCustomerName
+                    )
+                    val orderLabel = if (cleanCustomerName.isNotEmpty()) {
+                        "Pedido #${targetEdit.orderId} ($cleanCustomerName)"
+                    } else {
+                        "Pedido #${targetEdit.orderId}"
+                    }
+                    _editingOrder.value = null
+                    _cartItems.value = emptyList()
+                    _isAdvancePaidDraft.value = false
+                    _orderNameDraft.value = ""
+                    _searchQuery.value = ""
+                    val formattedTotal = CurrencyUtils.formatBrl(totalCents)
+                    _userMessage.value = when {
+                        hasSplitPayments && !finalIsPaid ->
+                            "$orderLabel atualizado (parcial: pago ${CurrencyUtils.formatBrl(paidCents)} • Falta ${CurrencyUtils.formatBrl(totalCents - paidCents)})"
+                        !finalIsPaid ->
+                            "$orderLabel atualizado como Pendente — $formattedTotal"
+                        else ->
+                            "$orderLabel atualizado — $formattedTotal"
+                    }
+                } else if (initialPayments.isNotEmpty()) {
                     val paidCents = initialPayments.sumOf { it.amountCents }.coerceIn(0L, totalCents)
                     val fullyPaid = paidCents >= totalCents
                     val effectiveAdvance = fullyPaid && isAdvancePayment
@@ -534,7 +624,11 @@ class CaixaViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _userMessage.value = "Não foi possível registrar a venda. Tente novamente."
+                _userMessage.value = if (targetEdit != null) {
+                    "Não foi possível salvar as alterações do pedido. Tente novamente."
+                } else {
+                    "Não foi possível registrar a venda. Tente novamente."
+                }
             } finally {
                 _isSavingSale.value = false
             }
@@ -609,6 +703,9 @@ class CaixaViewModel(
         viewModelScope.launch {
             runCatching { repository.deleteOrder(orderId) }
                 .onSuccess {
+                    if (_editingOrder.value?.orderId == orderId) {
+                        cancelEditingOrder(silent = true)
+                    }
                     _userMessage.value = "Venda estornada"
                 }
                 .onFailure {
@@ -623,6 +720,9 @@ class CaixaViewModel(
         viewModelScope.launch {
             runCatching { repository.clearOrdersInRange(startMillis, endMillis) }
                 .onSuccess {
+                    if (_editingOrder.value != null) {
+                        cancelEditingOrder(silent = true)
+                    }
                     _userMessage.value = "Vendas (${period.label}) zeradas"
                 }
                 .onFailure {

@@ -100,7 +100,10 @@ private fun formatReportCentsPlain(cents: Long): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SalesReportScreen(viewModel: CaixaViewModel) {
+fun SalesReportScreen(
+    viewModel: CaixaViewModel,
+    onNavigateToCaixa: () -> Unit = {}
+) {
     val selectedPeriod by viewModel.selectedPeriod.collectAsStateWithLifecycle()
     val summary by viewModel.salesSummary.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -110,6 +113,7 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
     var orderToMarkPaid by remember { mutableStateOf<SaleOrderWithLines?>(null) }
     var cashPayoffOrder by remember { mutableStateOf<SaleOrderWithLines?>(null) }
     var orderToRename by remember { mutableStateOf<SaleOrderWithLines?>(null) }
+    var orderPendingEditConfirm by remember { mutableStateOf<SaleOrderWithLines?>(null) }
     var partialPayOrderId by remember { mutableStateOf<Long?>(null) }
     var expandedOrderIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showProductCounts by remember { mutableStateOf(false) }
@@ -433,6 +437,14 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
                         onPartialPayClick = { partialPayOrderId = order.orderId },
                         onMarkPaidClick = { orderToMarkPaid = order },
                         onRenameClick = { orderToRename = order },
+                        onEditOrderClick = {
+                            if (viewModel.hasUnsavedCartForOtherOrder(order.orderId)) {
+                                orderPendingEditConfirm = order
+                            } else {
+                                viewModel.startEditingOrder(order)
+                                onNavigateToCaixa()
+                            }
+                        },
                         onDeleteClick = { orderToDelete = order }
                     )
                 }
@@ -802,6 +814,41 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { orderToRename = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    val confirmEditOrder = orderPendingEditConfirm
+    if (confirmEditOrder != null) {
+        AlertDialog(
+            onDismissRequest = { orderPendingEditConfirm = null },
+            title = {
+                Text(
+                    text = "Substituir comanda atual?",
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Text(
+                    text = "Há itens na comanda do Caixa que ainda não foram salvos. Deseja descartá-los para alterar ${confirmEditOrder.displayTitle}?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.startEditingOrder(confirmEditOrder)
+                        orderPendingEditConfirm = null
+                        onNavigateToCaixa()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CaixaColors.BrandRed)
+                ) {
+                    Text("Sim, alterar pedido", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { orderPendingEditConfirm = null }) {
                     Text("Cancelar")
                 }
             }
@@ -1214,6 +1261,7 @@ private fun OrderHistoryCard(
     onPartialPayClick: () -> Unit,
     onMarkPaidClick: () -> Unit,
     onRenameClick: () -> Unit,
+    onEditOrderClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val groupedLines = remember(order.lines) {
@@ -1538,6 +1586,31 @@ private fun OrderHistoryCard(
                                 )
                             }
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onEditOrderClick,
+                        border = BorderStroke(1.2.dp, CaixaColors.BrandRed),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = CaixaColors.BrandRed,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Alterar pedido",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CaixaColors.BrandRed,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
