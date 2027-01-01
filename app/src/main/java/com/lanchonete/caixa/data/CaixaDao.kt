@@ -47,7 +47,7 @@ interface CaixaDao {
         """
         SELECT * FROM sale_orders
         WHERE createdAtMillis >= :startMillis AND createdAtMillis <= :endMillis
-        ORDER BY createdAtMillis DESC, id DESC
+        ORDER BY isPaid ASC, createdAtMillis DESC, id DESC
         """
     )
     fun observeOrdersInRange(startMillis: Long, endMillis: Long): Flow<List<OrderWithLinesRelation>>

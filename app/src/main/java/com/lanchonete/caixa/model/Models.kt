@@ -173,6 +173,12 @@ interface CaixaRepository {
     suspend fun clearOrdersInRange(startMillis: Long, endMillis: Long)
 }
 
+data class CashCalcEvaluation(
+    val totalCents: Long,
+    val termsCents: List<Long>,
+    val isValid: Boolean
+)
+
 object CurrencyUtils {
     private val brLocale: Locale = Locale.forLanguageTag("pt-BR")
     private val allowedCharsRegex = Regex("""[0-9.,]+""")
@@ -183,6 +189,130 @@ object CurrencyUtils {
         return formatter.format(BigDecimal.valueOf(cents, 2))
             .replace('\u00A0', ' ')
             .replace('\u202F', ' ')
+    }
+
+    fun formatCentsPlain(cents: Long): String {
+        val safe = cents.coerceAtLeast(0L)
+        val reais = safe / 100
+        val rem = safe % 100
+        return if (rem == 0L) "$reais,00" else String.format(brLocale, "%d,%02d", reais, rem)
+    }
+
+    fun evaluateCashExpressionToCents(expression: String): CashCalcEvaluation? {
+        if (expression.isBlank()) return null
+        var raw = expression
+            .replace('\u00A0', ' ')
+            .replace('\u202F', ' ')
+            .trim()
+        if (raw.endsWith("+")) {
+            raw = raw.dropLast(1).trimEnd()
+            if (raw.isEmpty() || raw.endsWith("+")) {
+                return CashCalcEvaluation(0L, emptyList(), isValid = false)
+            }
+        }
+        val segments = raw.split('+')
+        val terms = mutableListOf<Long>()
+        var sum = 0L
+        for (rawSegment in segments) {
+            val segment = rawSegment.trim()
+            if (segment.isEmpty()) {
+                return CashCalcEvaluation(0L, emptyList(), isValid = false)
+            }
+            val candidate = if (segment.endsWith(",") || segment.endsWith(".")) {
+                val prefix = segment.dropLast(1)
+                if (prefix.isNotEmpty() && prefix.all { it.isDigit() }) prefix else segment
+            } else {
+                segment
+            }
+            val cents = parseBrlToCents(candidate)
+                ?: return CashCalcEvaluation(0L, emptyList(), isValid = false)
+            sum = try {
+                Math.addExact(sum, cents)
+            } catch (_: ArithmeticException) {
+                return CashCalcEvaluation(0L, emptyList(), isValid = false)
+            }
+            terms.add(cents)
+        }
+        return CashCalcEvaluation(totalCents = sum, termsCents = terms, isValid = true)
+    }
+
+    fun appendCashBill(expression: String, billReais: Int): String {
+        if (billReais <= 0) return expression
+        var base = expression.trimEnd()
+        if (base.endsWith(",") || base.endsWith(".")) {
+            base = base.dropLast(1).trimEnd()
+        }
+        return when {
+            base.isEmpty() -> "$billReais"
+            base.endsWith("+") -> "$base $billReais"
+            else -> "$base + $billReais"
+        }
+    }
+
+    fun applyCashCalculatorKey(
+        expression: String,
+        key: String,
+        exactAmountCents: Long? = null
+    ): String {
+        return when (key) {
+            "C" -> ""
+            "EXATO" -> if (exactAmountCents != null && exactAmountCents > 0L) {
+                formatCentsPlain(exactAmountCents)
+            } else {
+                expression
+            }
+            "⌫" -> when {
+                expression.isEmpty() -> ""
+                expression.endsWith(" + ") -> expression.dropLast(3)
+                expression.endsWith(" +") -> expression.dropLast(2)
+                else -> expression.dropLast(1)
+            }
+            "+" -> {
+                var base = expression.trimEnd()
+                if (base.endsWith(",") || base.endsWith(".")) {
+                    base = base.dropLast(1).trimEnd()
+                }
+                when {
+                    base.isEmpty() -> ""
+                    base.endsWith("+") -> "$base "
+                    else -> "$base + "
+                }
+            }
+            "," -> {
+                val currentTerm = expression.substringAfterLast('+').trim()
+                if (currentTerm.contains(',') || currentTerm.contains('.')) return expression
+                val prefix = if (expression.trimEnd().endsWith("+") && !expression.endsWith(" ")) {
+                    "${expression.trimEnd()} "
+                } else {
+                    expression
+                }
+                if (currentTerm.isEmpty()) "${prefix}0," else "$prefix,"
+            }
+            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "00" -> {
+                val currentTerm = expression.substringAfterLast('+').trim()
+                val prefix = if (expression.trimEnd().endsWith("+") && !expression.endsWith(" ")) {
+                    "${expression.trimEnd()} "
+                } else {
+                    expression
+                }
+                if (currentTerm.contains(',') || currentTerm.contains('.')) {
+                    val sepIdx = maxOf(currentTerm.lastIndexOf(','), currentTerm.lastIndexOf('.'))
+                    val fracLen = currentTerm.length - sepIdx - 1
+                    if (fracLen >= 2) return expression
+                    if (fracLen == 1 && key == "00") return "${prefix}0"
+                    return "$prefix$key"
+                }
+                val digitsOnly = currentTerm.filter { it.isDigit() }
+                if (digitsOnly.length >= 7) return expression
+                if (digitsOnly.length == 6 && key == "00") return "${prefix}0"
+                when {
+                    currentTerm.isEmpty() -> if (key == "00") "${prefix}0" else "$prefix$key"
+                    currentTerm == "0" -> if (key == "0" || key == "00") expression else "${expression.dropLast(1)}$key"
+                    else -> "$prefix$key"
+                }
+            }
+            else -> expression
+        }
     }
 
     fun parseBrlToCents(input: String): Long? {
@@ -352,6 +482,12 @@ object CurrencyUtils {
         val partiallyPaidOrdersCount = orders.count { it.isPartiallyPaid }
         val advancePaidOrdersCount = orders.count { it.isPaid && it.isAdvancePayment }
 
+        val sortedOrders = orders.sortedWith(
+            compareBy<SaleOrderWithLines> { it.isPaid }
+                .thenByDescending { it.createdAtMillis }
+                .thenByDescending { it.orderId }
+        )
+
         return SalesSummary(
             totalRevenueCents = orders.sumOf { it.totalCents },
             paidRevenueCents = paidRevenueCents,
@@ -367,7 +503,7 @@ object CurrencyUtils {
             lanchesBreakdown = lanchesBreakdown,
             bebidasBreakdown = bebidasBreakdown,
             addonsBreakdown = addonsBreakdown,
-            orders = orders
+            orders = sortedOrders
         )
     }
 }

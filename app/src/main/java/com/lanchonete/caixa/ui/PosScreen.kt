@@ -2082,12 +2082,13 @@ private fun CheckoutSheet(
         else -> null
     }
     val isShareAmountValid = parsedShareCents != null && parsedShareCents in 1L..remainingCents
-    val parsedSplitCashCents = remember(splitCashReceivedText) {
-        if (splitCashReceivedText.isBlank()) null else CurrencyUtils.parseBrlToCents(splitCashReceivedText)
+    val splitCashEval = remember(splitCashReceivedText) {
+        CurrencyUtils.evaluateCashExpressionToCents(splitCashReceivedText)
     }
+    val parsedSplitCashCents = splitCashEval?.takeIf { it.isValid }?.totalCents
     val hasInvalidSplitCash = splitPaymentMethod == PaymentOption.DINHEIRO &&
-        splitCashReceivedText.isNotBlank() &&
-        parsedSplitCashCents == null
+        splitCashEval != null &&
+        !splitCashEval.isValid
     val isSplitCashInsufficient = splitPaymentMethod == PaymentOption.DINHEIRO &&
         parsedShareCents != null &&
         parsedShareCents in 1L..remainingCents &&
@@ -2105,13 +2106,14 @@ private fun CheckoutSheet(
 
     val isPending = paymentStatus == CheckoutPaymentStatus.PENDING
     val isSplitMode = paymentStatus == CheckoutPaymentStatus.SPLIT_PARTIAL
-    val parsedReceivedCents = remember(receivedText) {
-        if (receivedText.isBlank()) null else CurrencyUtils.parseBrlToCents(receivedText)
+    val cashEval = remember(receivedText) {
+        CurrencyUtils.evaluateCashExpressionToCents(receivedText)
     }
+    val parsedReceivedCents = cashEval?.takeIf { it.isValid }?.totalCents
     val hasInvalidCashInput = !isPending && !isSplitMode &&
         selectedPayment == PaymentOption.DINHEIRO &&
-        receivedText.isNotBlank() &&
-        parsedReceivedCents == null
+        cashEval != null &&
+        !cashEval.isValid
     val isCashInsufficient = !isPending && !isSplitMode &&
         selectedPayment == PaymentOption.DINHEIRO &&
         parsedReceivedCents != null &&
@@ -2948,72 +2950,13 @@ private fun CheckoutSheet(
                             }
 
                             if (splitPaymentMethod == PaymentOption.DINHEIRO) {
-                                OutlinedTextField(
-                                    value = splitCashReceivedText,
-                                    onValueChange = { splitCashReceivedText = it },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Recebido em dinheiro (R$) — p/ troco") },
-                                    placeholder = { Text("Ex: 50,00") },
-                                    singleLine = true,
-                                    isError = hasInvalidSplitCash || isSplitCashInsufficient,
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Decimal,
-                                        imeAction = ImeAction.Done
-                                    ),
-                                    trailingIcon = {
-                                        if (splitCashReceivedText.isNotEmpty()) {
-                                            IconButton(onClick = { splitCashReceivedText = "" }) {
-                                                Icon(Icons.Rounded.Close, contentDescription = "Limpar recebido")
-                                            }
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(12.dp)
+                                CashCalculatorPanel(
+                                    expression = splitCashReceivedText,
+                                    onExpressionChange = { splitCashReceivedText = it },
+                                    amountDueCents = parsedShareCents?.takeIf { it in 1L..remainingCents },
+                                    changeLabel = "Troco desta parte:",
+                                    missingContextLabel = "esta parte"
                                 )
-                                when {
-                                    hasInvalidSplitCash -> {
-                                        Text(
-                                            text = "Digite um valor válido recebido em dinheiro.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = CaixaColors.DangerRed,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    isSplitCashInsufficient && parsedSplitCashCents != null && parsedShareCents != null -> {
-                                        Text(
-                                            text = "Faltam ${CurrencyUtils.formatBrl(parsedShareCents - parsedSplitCashCents)} para esta parte.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = CaixaColors.DangerRed,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    splitChangeCents != null -> {
-                                        Surface(
-                                            color = CaixaColors.CashGreenSoft,
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = "Troco desta parte:",
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = CaixaColors.CashGreenDark
-                                                )
-                                                Text(
-                                                    text = CurrencyUtils.formatBrl(splitChangeCents),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = CaixaColors.CashGreenDark
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
                             }
 
                             Button(
@@ -3171,139 +3114,13 @@ private fun CheckoutSheet(
 
                 if (selectedPayment == PaymentOption.DINHEIRO) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = receivedText,
-                        onValueChange = { receivedText = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Valor recebido (R$) — opcional") },
-                        placeholder = { Text("Ex: 50,00") },
-                        singleLine = true,
-                        isError = hasInvalidCashInput || isCashInsufficient,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Decimal,
-                            imeAction = ImeAction.Done
-                        ),
-                        trailingIcon = {
-                            if (receivedText.isNotEmpty()) {
-                                IconButton(onClick = { receivedText = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Limpar valor")
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp)
+                    CashCalculatorPanel(
+                        expression = receivedText,
+                        onExpressionChange = { receivedText = it },
+                        amountDueCents = totalCents,
+                        changeLabel = "Troco a devolver:",
+                        missingContextLabel = "completar a venda"
                     )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val shortcuts = listOf(
-                            "Exato" to totalCents,
-                            "R$ 50" to 5000L,
-                            "R$ 100" to 10000L
-                        )
-                        shortcuts.forEach { (label, cents) ->
-                            OutlinedButton(
-                                onClick = { receivedText = formatCentsPlain(cents) },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(36.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    when {
-                        hasInvalidCashInput -> {
-                            Surface(
-                                color = CaixaColors.DangerSoft,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.WarningAmber,
-                                        contentDescription = null,
-                                        tint = CaixaColors.DangerRed,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Digite um valor válido (ex: 50,00).",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = CaixaColors.DangerRed,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                        parsedReceivedCents != null && parsedReceivedCents < totalCents -> {
-                            val missingCents = totalCents - parsedReceivedCents
-                            Surface(
-                                color = CaixaColors.DangerSoft,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.WarningAmber,
-                                        contentDescription = null,
-                                        tint = CaixaColors.DangerRed,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Faltam ${CurrencyUtils.formatBrl(missingCents)} para completar a venda.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = CaixaColors.DangerRed,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                        changeCents != null -> {
-                            Surface(
-                                color = CaixaColors.CashGreenSoft,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Troco a devolver:",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = CaixaColors.CashGreenDark
-                                    )
-                                    Text(
-                                        text = CurrencyUtils.formatBrl(changeCents),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = CaixaColors.CashGreenDark
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
 

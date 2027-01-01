@@ -847,4 +847,127 @@ class CaixaLogicTest {
             cartItems.sumOf { it.lineTotalCents }
         )
     }
+
+    @Test
+    fun cashCalculator_evaluateCashExpressionToCents_handlesValidAndInvalidInputs() {
+        assertNull(CurrencyUtils.evaluateCashExpressionToCents(""))
+        assertNull(CurrencyUtils.evaluateCashExpressionToCents("   "))
+
+        val single = CurrencyUtils.evaluateCashExpressionToCents("50")
+        assertNotNull(single)
+        assertTrue(single!!.isValid)
+        assertEquals(5000L, single.totalCents)
+        assertEquals(listOf(5000L), single.termsCents)
+
+        val bills = CurrencyUtils.evaluateCashExpressionToCents("50 + 10 + 2")
+        assertNotNull(bills)
+        assertTrue(bills!!.isValid)
+        assertEquals(6200L, bills.totalCents)
+        assertEquals(listOf(5000L, 1000L, 200L), bills.termsCents)
+
+        val decimalsNoSpaces = CurrencyUtils.evaluateCashExpressionToCents("50+10,50+2,25")
+        assertNotNull(decimalsNoSpaces)
+        assertTrue(decimalsNoSpaces!!.isValid)
+        assertEquals(6275L, decimalsNoSpaces.totalCents)
+        assertEquals(listOf(5000L, 1050L, 225L), decimalsNoSpaces.termsCents)
+
+        val trailingPlus = CurrencyUtils.evaluateCashExpressionToCents("50 + 10 + ")
+        assertNotNull(trailingPlus)
+        assertTrue(trailingPlus!!.isValid)
+        assertEquals(6000L, trailingPlus.totalCents)
+        assertEquals(listOf(5000L, 1000L), trailingPlus.termsCents)
+
+        val trailingComma = CurrencyUtils.evaluateCashExpressionToCents("50 + 12,")
+        assertNotNull(trailingComma)
+        assertTrue(trailingComma!!.isValid)
+        assertEquals(6200L, trailingComma.totalCents)
+        assertEquals(listOf(5000L, 1200L), trailingComma.termsCents)
+
+        listOf("+", "50 ++ 10", "50 ++", "+ 50", "50 + abc", "50 - 10", ",").forEach { invalid ->
+            val result = CurrencyUtils.evaluateCashExpressionToCents(invalid)
+            assertNotNull("Expected non-null invalid result for '$invalid'", result)
+            assertFalse("Expected invalid result for '$invalid'", result!!.isValid)
+        }
+    }
+
+    @Test
+    fun cashCalculator_appendCashBill_andApplyCashCalculatorKey() {
+        var expr = ""
+        expr = CurrencyUtils.appendCashBill(expr, 50)
+        assertEquals("50", expr)
+        expr = CurrencyUtils.appendCashBill(expr, 10)
+        assertEquals("50 + 10", expr)
+        expr = CurrencyUtils.appendCashBill(expr, 2)
+        assertEquals("50 + 10 + 2", expr)
+        assertEquals(6200L, CurrencyUtils.evaluateCashExpressionToCents(expr)?.totalCents)
+
+        // Trailing comma is cleaned before appending a bill
+        assertEquals("12 + 5", CurrencyUtils.appendCashBill("12,", 5))
+        // Trailing plus does not duplicate '+'
+        assertEquals("50 + 20", CurrencyUtils.appendCashBill("50 + ", 20))
+
+        // Keypad sequence: 50 + 10 + 2,50 with extra decimal digit ignored
+        var keypad = ""
+        listOf("5", "0", "+", "1", "0", "+", "2", ",", "5", "0", "9").forEach { key ->
+            keypad = CurrencyUtils.applyCashCalculatorKey(keypad, key, exactAmountCents = 4750L)
+        }
+        assertEquals("50 + 10 + 2,50", keypad)
+        assertEquals(6250L, CurrencyUtils.evaluateCashExpressionToCents(keypad)?.totalCents)
+
+        // Backspace across " + " removes the whole separator
+        assertEquals("50", CurrencyUtils.applyCashCalculatorKey("50 + ", "⌫"))
+        // Leading comma becomes "0,"
+        assertEquals("0,", CurrencyUtils.applyCashCalculatorKey("", ","))
+        assertEquals("50 + 0,", CurrencyUtils.applyCashCalculatorKey("50 + ", ","))
+        // Exact amount shortcut
+        assertEquals("47,50", CurrencyUtils.applyCashCalculatorKey(keypad, "EXATO", exactAmountCents = 4750L))
+        // Clear resets expression
+        assertEquals("", CurrencyUtils.applyCashCalculatorKey(keypad, "C"))
+    }
+
+    @Test
+    fun summarizeOrders_pinsPendingAndPartialOrdersAtTopNewestFirst() {
+        val olderPending = SaleOrderWithLines(
+            orderId = 1L,
+            createdAtMillis = 1_000L,
+            totalCents = 2800L,
+            paymentMethod = "A pagar",
+            lines = emptyList(),
+            isPaid = false
+        )
+        val newerPaid = SaleOrderWithLines(
+            orderId = 4L,
+            createdAtMillis = 4_000L,
+            totalCents = 3500L,
+            paymentMethod = "PIX",
+            lines = emptyList(),
+            isPaid = true
+        )
+        val partialPending = SaleOrderWithLines(
+            orderId = 2L,
+            createdAtMillis = 2_000L,
+            totalCents = 2800L,
+            paymentMethod = "Parcial (Dinheiro)",
+            lines = emptyList(),
+            isPaid = false,
+            paidAmountCents = 1000L
+        )
+        val middlePaid = SaleOrderWithLines(
+            orderId = 3L,
+            createdAtMillis = 3_000L,
+            totalCents = 3000L,
+            paymentMethod = "Dinheiro",
+            lines = emptyList(),
+            isPaid = true
+        )
+
+        val summary = CurrencyUtils.summarizeOrders(
+            listOf(olderPending, newerPaid, partialPending, middlePaid)
+        )
+
+        assertEquals(listOf(2L, 1L, 4L, 3L), summary.orders.map { it.orderId })
+        assertEquals(2, summary.pendingOrdersCount)
+        assertEquals(1, summary.partiallyPaidOrdersCount)
+        assertEquals(2, summary.paidOrdersCount)
+    }
 }

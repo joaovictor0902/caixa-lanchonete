@@ -2,19 +2,25 @@
 
 Aplicativo Android nativo (Kotlin + Jetpack Compose Material 3 + Room SQLite) **offline-first** para o caixa do **Wilson Lanches**, com operação local completa (sem fotos nos produtos — apenas número, nome, ingredientes e valor em `R$`) e **verificação/atualização direta dentro do aplicativo** quando houver internet.
 
-## Download do APK (v1.7.0)
+## Download do APK (v1.8.0)
 
 - **Download direto:** [CaixaLanchonete.apk](https://github.com/joaovictor0902/caixa-lanchonete/raw/main/releases/CaixaLanchonete.apk)
-- **Página da Release:** [v1.7.0](https://github.com/joaovictor0902/caixa-lanchonete/releases/tag/v1.7.0)
-- **Tamanho:** 1,6 MB (`1.614.752` bytes — otimizado com R8)
-- **SHA-256:** `be0a5b6426ce25ba1912e47adce6cff21b25a3a034302ac6bda9970af3e32d6d`
-- **Versão:** `1.7.0` (`versionCode = 8`) — mantém o mesmo certificado de assinatura das versões `1.0.0` a `1.6.0`, preservando 100% dos preços editados, produtos ativos/inativos e vendas salvas ao atualizar por cima (banco v4 inalterado).
+- **Página da Release:** [v1.8.0](https://github.com/joaovictor0902/caixa-lanchonete/releases/tag/v1.8.0)
+- **Tamanho:** 1,6 MB (`1.631.141` bytes — otimizado com R8)
+- **SHA-256:** `fa72cb72aa142e6d85788ea95c59e1823a265835a71efd9300564020809b5da5`
+- **Versão:** `1.8.0` (`versionCode = 9`) — mantém o mesmo certificado de assinatura das versões `1.0.0` a `1.7.0`, preservando 100% dos preços editados, produtos ativos/inativos e vendas salvas ao atualizar por cima (banco v4 inalterado).
 
 ### Como instalar / atualizar no celular Android (7.0+)
-- **Quem já está na `v1.1.0` a `v1.6.0`:** basta abrir o aplicativo com internet e confirmar **`Atualizar agora`** no aviso automático na tela inicial (ou tocar em **`v1.6.0 • Atualizar`** no topo do Caixa).
+- **Quem já está na `v1.1.0` a `v1.7.0`:** basta abrir o aplicativo com internet e confirmar **`Atualizar agora`** no aviso automático na tela inicial (ou tocar em **`v1.7.0 • Atualizar`** no topo do Caixa).
 - **Instalação manual:** baixe o arquivo `CaixaLanchonete.apk` pelo link acima, abra no gerenciador de arquivos e permita a instalação desta fonte se o Android solicitar.
 
 ---
+
+## Novidades da v1.8.0
+
+- **Calculadora embutida no pagamento em Dinheiro:** sempre que **`Dinheiro`** for selecionado (no fechamento normal/adiantado, na divisão de conta no Caixa, no popup de quitar pedido e no pagamento parcial da aba Vendas), uma calculadora abre logo abaixo para ir somando as notas e moedas entregues (ex.: `50 + 10 + 2 = R$ 62,00`), com atalhos rápidos (`+2`, `+5`, `+10`, `+20`, `+50`, `+100`, `+200`, `Exato`), teclado numérico com **`+ Somar`** e cálculo ao vivo do **troco a devolver** ou valor que falta.
+- **Pedidos pendentes sempre no topo:** na aba **Vendas**, pedidos **`PENDENTE`** e **`PARCIAL`** ficam automaticamente fixados no topo da lista (do mais recente para o mais antigo), seguidos pelos pedidos já pagos.
+- **Preservação total de dados:** banco Room v4 e cardápio inalterados — 100% dos seus preços editados, produtos ativos/inativos e vendas continuam preservados.
 
 ## Novidades da v1.7.0
 
@@ -67,7 +73,7 @@ Aplicativo Android nativo (Kotlin + Jetpack Compose Material 3 + Room SQLite) **
 - Controles **`- qty +`** direto no card (com seletor **"Remover qual ...?"** se houver variações com adicionais diferentes) e botão **`Remover`** na faixa rápida de adicionais.
 - Adicionais rápidos (1 toque para o último lanche) ou botão **`+ Adicional`** em cada lanche da comanda (oculto automaticamente nas bebidas).
 - Botão **`Dividir`** na barra do carrinho e fechamento em grade 2×2 (**`Pago agora`**, **`Dividir / Parcial`**, **`Pago adiantado`**, **`Pendente`**), com divisão igual, seleção por itens consumidos, valor livre e calculadora opcional de **troco**.
-- Verificação automática e manual de atualizações no cabeçalho (**`v1.7.0 • Atualizar`**).
+- Verificação automática e manual de atualizações no cabeçalho (**`v1.8.0 • Atualizar`**).
 
 ### 2. Vendas
 - Filtro por período: **Hoje**, **Ontem** ou **Tudo**.
