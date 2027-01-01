@@ -79,7 +79,8 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
         paymentMethod: String,
         isPaid: Boolean,
         isAdvancePayment: Boolean,
-        initialPayments: List<DraftPayment>
+        initialPayments: List<DraftPayment>,
+        customerName: String
     ): Long {
         require(cartItems.isNotEmpty()) { "O pedido não pode estar vazio." }
         require(cartItems.all { it.quantity > 0 }) { "Quantidade de item inválida." }
@@ -89,6 +90,8 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
         require(initialPayments.all { it.amountCents > 0L }) {
             "O valor de cada pagamento deve ser maior que zero."
         }
+
+        val cleanCustomerName = sanitizeCustomerName(customerName)
 
         return db.withTransaction {
             val totalCents = cartItems.sumOf { it.lineTotalCents }
@@ -107,7 +110,8 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
                     paymentMethod = summaryMethod,
                     isPaid = finalIsPaid,
                     isAdvancePayment = finalAdvance,
-                    paidAmountCents = clampedPaid
+                    paidAmountCents = clampedPaid,
+                    customerName = cleanCustomerName
                 )
             } else {
                 val normalizedPayment = if (!isPaid) {
@@ -122,7 +126,8 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
                     paymentMethod = normalizedPayment,
                     isPaid = isPaid,
                     isAdvancePayment = normalizedAdvance,
-                    paidAmountCents = if (isPaid) totalCents else 0L
+                    paidAmountCents = if (isPaid) totalCents else 0L,
+                    customerName = cleanCustomerName
                 )
             }
 
@@ -277,12 +282,20 @@ class CaixaRepositoryImpl(private val db: AppDatabase) : CaixaRepository {
         }
     }
 
+    override suspend fun updateOrderCustomerName(orderId: Long, customerName: String) {
+        dao.updateOrderCustomerName(orderId, sanitizeCustomerName(customerName))
+    }
+
     override suspend fun deleteOrder(orderId: Long) {
         dao.deleteOrderById(orderId)
     }
 
     override suspend fun clearOrdersInRange(startMillis: Long, endMillis: Long) {
         dao.clearOrdersInRange(startMillis, endMillis)
+    }
+
+    private fun sanitizeCustomerName(raw: String): String {
+        return raw.replace('\n', ' ').replace('\r', ' ').trim().take(60)
     }
 
     private companion object {

@@ -764,4 +764,25 @@ class CaixaLogicTest {
         assertEquals(3, order.payments.size)
         assertEquals(9100L, order.effectivePaidCents)
     }
+
+    @Test
+    fun saleOrderDisplayTitle_formatsWithAndWithoutCustomerName() {
+        val unnamed = SaleOrderWithLines(
+            orderId = 4L,
+            createdAtMillis = 4_000L,
+            totalCents = 2800L,
+            paymentMethod = "PIX",
+            lines = emptyList()
+        )
+        assertEquals("Pedido #4", unnamed.displayTitle)
+
+        val blankName = unnamed.copy(customerName = "   ")
+        assertEquals("Pedido #4", blankName.displayTitle)
+
+        val named = unnamed.copy(customerName = "família")
+        assertEquals("Pedido #4 (família)", named.displayTitle)
+
+        val trimmed = unnamed.copy(customerName = "  família  ")
+        assertEquals("Pedido #4 (família)", trimmed.displayTitle)
+    }
 }

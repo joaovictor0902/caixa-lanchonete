@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "1.5.0",
+  "versionCode": 7,
+  "versionName": "1.6.0",
   "apkUrl": "https://github.com/joaovictor0902/caixa-lanchonete/raw/main/releases/CaixaLanchonete.apk",
-  "changelog": "• Tela de Vendas: novo popup ao quitar pedido pendente em Dinheiro, informando valor pago e troco a devolver\n• Mantém 100% dos seus preços editados, produtos e vendas salvas"
+  "changelog": "• Agora você pode colocar nome nos pedidos (ex.: Pedido #4 (família)) direto no Caixa ou ao editar na aba Vendas\n• Migração segura do banco (v3 → v4) mantendo 100% dos seus preços editados, produtos e vendas anteriores"
 }

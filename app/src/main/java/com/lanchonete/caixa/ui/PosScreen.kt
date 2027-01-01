@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
@@ -157,6 +158,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
     val isSavingSale by viewModel.isSavingSale.collectAsStateWithLifecycle()
     val isAdvancePaidDraft by viewModel.isAdvancePaidDraft.collectAsStateWithLifecycle()
     val advancePaymentMethodDraft by viewModel.advancePaymentMethodDraft.collectAsStateWithLifecycle()
+    val orderNameDraft by viewModel.orderNameDraft.collectAsStateWithLifecycle()
     val updateState by viewModel.updateUiState.collectAsStateWithLifecycle()
 
     val focusManager = LocalFocusManager.current
@@ -168,6 +170,7 @@ fun PosScreen(viewModel: CaixaViewModel) {
     var showCheckoutSheet by remember { mutableStateOf(false) }
     var checkoutStartInSplitMode by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showOrderNameDialog by remember { mutableStateOf(false) }
 
     val allSellableItems = remember(activeLanches, activeBebidas) {
         activeLanches + activeBebidas
@@ -578,15 +581,52 @@ fun PosScreen(viewModel: CaixaViewModel) {
                                 )
                             }
                         }
-                        TextButton(
-                            onClick = { showClearConfirm = true },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(
-                                text = "Limpar",
-                                color = CaixaColors.DangerRed,
-                                fontWeight = FontWeight.Bold
-                            )
+                            val hasOrderName = orderNameDraft.isNotBlank()
+                            Surface(
+                                onClick = { showOrderNameDialog = true },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (hasOrderName) CaixaColors.BrandOrangeSoft else CaixaColors.SurfaceWarmStrong,
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (hasOrderName) CaixaColors.BrandOrange else CaixaColors.OutlineStrong
+                                )
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = "Nome do pedido",
+                                        tint = if (hasOrderName) CaixaColors.BrandOrange else CaixaColors.InkSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (hasOrderName) orderNameDraft.trim() else "+ Nome",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (hasOrderName) CaixaColors.BrandOrange else CaixaColors.InkPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.heightIn(max = 20.dp)
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = { showClearConfirm = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "Limpar",
+                                    color = CaixaColors.DangerRed,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
 
@@ -809,6 +849,8 @@ fun PosScreen(viewModel: CaixaViewModel) {
             initialIsAdvancePaid = isAdvancePaidDraft,
             initialAdvancePaymentMethod = advancePaymentMethodDraft,
             initialStartInSplitMode = checkoutStartInSplitMode,
+            orderName = orderNameDraft,
+            onOrderNameChange = viewModel::updateOrderNameDraft,
             onDismiss = {
                 if (!isSavingSale) {
                     showCheckoutSheet = false
@@ -819,7 +861,8 @@ fun PosScreen(viewModel: CaixaViewModel) {
                 viewModel.finalizeSale(
                     paymentMethod = paymentMethod,
                     isPaid = isPaid,
-                    isAdvancePayment = isAdvancePayment
+                    isAdvancePayment = isAdvancePayment,
+                    customerName = orderNameDraft
                 ) {
                     showCheckoutSheet = false
                     checkoutStartInSplitMode = false
@@ -831,11 +874,74 @@ fun PosScreen(viewModel: CaixaViewModel) {
                     paymentMethod = "Dividido",
                     isPaid = false,
                     isAdvancePayment = isAdvancePayment,
-                    initialPayments = payments
+                    initialPayments = payments,
+                    customerName = orderNameDraft
                 ) {
                     showCheckoutSheet = false
                     checkoutStartInSplitMode = false
                     isComandaExpanded = false
+                }
+            }
+        )
+    }
+
+    if (showOrderNameDialog) {
+        var draftText by remember(showOrderNameDialog, orderNameDraft) {
+            mutableStateOf(orderNameDraft)
+        }
+        AlertDialog(
+            onDismissRequest = { showOrderNameDialog = false },
+            title = {
+                Text(
+                    text = "Nome do pedido (opcional)",
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = draftText,
+                    onValueChange = { draftText = it.replace('\n', ' ').replace('\r', ' ').take(60) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Identificação do pedido") },
+                    placeholder = { Text("Ex: família, João, Mesa 2") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    trailingIcon = {
+                        if (draftText.isNotEmpty()) {
+                            IconButton(onClick = { draftText = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Limpar nome")
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateOrderNameDraft(draftText)
+                        showOrderNameDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CaixaColors.CashGreen)
+                ) {
+                    Text("Salvar", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (orderNameDraft.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                viewModel.updateOrderNameDraft("")
+                                showOrderNameDialog = false
+                            }
+                        ) {
+                            Text("Limpar nome", color = CaixaColors.DangerRed)
+                        }
+                    }
+                    TextButton(onClick = { showOrderNameDialog = false }) {
+                        Text("Cancelar")
+                    }
                 }
             }
         )
@@ -1782,6 +1888,8 @@ private fun CheckoutSheet(
     initialIsAdvancePaid: Boolean,
     initialAdvancePaymentMethod: String,
     initialStartInSplitMode: Boolean = false,
+    orderName: String = "",
+    onOrderNameChange: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onConfirmSale: (paymentMethod: String, isPaid: Boolean, isAdvancePayment: Boolean) -> Unit,
     onConfirmSplitSale: (payments: List<DraftPayment>, isAdvancePayment: Boolean) -> Unit
@@ -1919,6 +2027,25 @@ private fun CheckoutSheet(
             Text(
                 text = if (isSplitMode) "Dividir / Pagamento Parcial" else "Finalizar Venda",
                 style = MaterialTheme.typography.headlineSmall
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = orderName,
+                onValueChange = { onOrderNameChange(it.replace('\n', ' ').replace('\r', ' ').take(60)) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Nome do pedido (opcional)") },
+                placeholder = { Text("Ex: família, João, Mesa 2") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                trailingIcon = {
+                    if (orderName.isNotEmpty()) {
+                        IconButton(onClick = { onOrderNameChange("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Limpar nome")
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(12.dp)
             )
             Spacer(modifier = Modifier.height(10.dp))
 

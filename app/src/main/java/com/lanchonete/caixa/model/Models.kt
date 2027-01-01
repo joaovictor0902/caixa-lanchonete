@@ -92,8 +92,15 @@ data class SaleOrderWithLines(
     val isPaid: Boolean = true,
     val isAdvancePayment: Boolean = false,
     val paidAmountCents: Long = if (isPaid) totalCents else 0L,
-    val payments: List<SalePayment> = emptyList()
+    val payments: List<SalePayment> = emptyList(),
+    val customerName: String = ""
 ) {
+    val displayTitle: String
+        get() {
+            val clean = customerName.trim()
+            return if (clean.isNotEmpty()) "Pedido #$orderId ($clean)" else "Pedido #$orderId"
+        }
+
     val effectivePaidCents: Long
         get() = if (isPaid) totalCents else paidAmountCents.coerceIn(0L, totalCents)
 
@@ -142,7 +149,8 @@ interface CaixaRepository {
         paymentMethod: String,
         isPaid: Boolean = true,
         isAdvancePayment: Boolean = false,
-        initialPayments: List<DraftPayment> = emptyList()
+        initialPayments: List<DraftPayment> = emptyList(),
+        customerName: String = ""
     ): Long
     suspend fun addPartialPayment(
         orderId: Long,
@@ -151,6 +159,7 @@ interface CaixaRepository {
         note: String = ""
     )
     suspend fun markOrderPaid(orderId: Long, paymentMethod: String)
+    suspend fun updateOrderCustomerName(orderId: Long, customerName: String)
     suspend fun deleteOrder(orderId: Long)
     suspend fun clearOrdersInRange(startMillis: Long, endMillis: Long)
 }

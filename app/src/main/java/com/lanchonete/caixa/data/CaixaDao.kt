@@ -76,6 +76,9 @@ interface CaixaDao {
     @Query("UPDATE sale_orders SET isPaid = :isPaid, paidAmountCents = :paidAmountCents, paymentMethod = :paymentMethod WHERE id = :orderId")
     suspend fun updateOrderPaymentProgress(orderId: Long, isPaid: Boolean, paidAmountCents: Long, paymentMethod: String)
 
+    @Query("UPDATE sale_orders SET customerName = :customerName WHERE id = :orderId")
+    suspend fun updateOrderCustomerName(orderId: Long, customerName: String)
+
     @Query("DELETE FROM sale_orders WHERE id = :orderId")
     suspend fun deleteOrderById(orderId: Long)
 

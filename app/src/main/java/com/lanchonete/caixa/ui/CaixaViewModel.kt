@@ -54,7 +54,7 @@ class CaixaViewModel(
     private val appUpdater: AppUpdater? = null
 ) : ViewModel() {
 
-    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.5.0"
+    val currentVersionName: String = appUpdater?.currentVersionName ?: "1.6.0"
 
     val allMenuItems: StateFlow<List<MenuItem>> = repository.observeAllMenuItems()
         .stateIn(
@@ -162,6 +162,9 @@ class CaixaViewModel(
     private val _advancePaymentMethodDraft = MutableStateFlow("PIX")
     val advancePaymentMethodDraft: StateFlow<String> = _advancePaymentMethodDraft.asStateFlow()
 
+    private val _orderNameDraft = MutableStateFlow("")
+    val orderNameDraft: StateFlow<String> = _orderNameDraft.asStateFlow()
+
     private val _updateUiState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateUiState: StateFlow<UpdateUiState> = _updateUiState.asStateFlow()
 
@@ -201,6 +204,10 @@ class CaixaViewModel(
 
     fun setAdvancePaymentMethodDraft(method: String) {
         _advancePaymentMethodDraft.value = method
+    }
+
+    fun updateOrderNameDraft(name: String) {
+        _orderNameDraft.value = name.replace('\n', ' ').replace('\r', ' ').take(60)
     }
 
     fun checkForUpdates(manual: Boolean) {
@@ -359,6 +366,7 @@ class CaixaViewModel(
         }
         if (becameEmpty) {
             _isAdvancePaidDraft.value = false
+            _orderNameDraft.value = ""
         }
     }
 
@@ -376,6 +384,7 @@ class CaixaViewModel(
         }
         if (becameEmpty) {
             _isAdvancePaidDraft.value = false
+            _orderNameDraft.value = ""
         }
     }
 
@@ -438,6 +447,7 @@ class CaixaViewModel(
 
     fun clearCart() {
         _isAdvancePaidDraft.value = false
+        _orderNameDraft.value = ""
         if (_cartItems.value.isNotEmpty()) {
             _cartItems.value = emptyList()
             _userMessage.value = "Pedido limpo"
@@ -449,11 +459,13 @@ class CaixaViewModel(
         isPaid: Boolean = true,
         isAdvancePayment: Boolean = false,
         initialPayments: List<DraftPayment> = emptyList(),
+        customerName: String = _orderNameDraft.value,
         onSuccess: () -> Unit = {}
     ) {
         val snapshot = _cartItems.value
         if (snapshot.isEmpty() || _isSavingSale.value) return
         val totalCents = snapshot.sumOf { it.lineTotalCents }
+        val cleanCustomerName = customerName.replace('\n', ' ').replace('\r', ' ').trim().take(60)
 
         viewModelScope.launch {
             _isSavingSale.value = true
@@ -466,15 +478,22 @@ class CaixaViewModel(
                         methods = initialPayments.map { it.paymentMethod },
                         isFullyPaid = fullyPaid
                     )
-                    repository.recordSale(
+                    val orderId = repository.recordSale(
                         cartItems = snapshot,
                         paymentMethod = summaryLabel,
                         isPaid = fullyPaid,
                         isAdvancePayment = effectiveAdvance,
-                        initialPayments = initialPayments
+                        initialPayments = initialPayments,
+                        customerName = cleanCustomerName
                     )
+                    val orderLabel = if (cleanCustomerName.isNotEmpty()) {
+                        "Pedido #$orderId ($cleanCustomerName)"
+                    } else {
+                        "Pedido #$orderId"
+                    }
                     _cartItems.value = emptyList()
                     _isAdvancePaidDraft.value = false
+                    _orderNameDraft.value = ""
                     _searchQuery.value = ""
                     val countLabel = if (initialPayments.size == 1) {
                         "1 pagamento"
@@ -482,26 +501,33 @@ class CaixaViewModel(
                         "${initialPayments.size} pagamentos"
                     }
                     _userMessage.value = if (fullyPaid) {
-                        "Venda dividida registrada — ${CurrencyUtils.formatBrl(totalCents)} ($countLabel)"
+                        "$orderLabel registrado — ${CurrencyUtils.formatBrl(totalCents)} ($countLabel)"
                     } else {
-                        "Pago parcial ${CurrencyUtils.formatBrl(paidCents)} • Falta ${CurrencyUtils.formatBrl(totalCents - paidCents)}"
+                        "$orderLabel parcial: pago ${CurrencyUtils.formatBrl(paidCents)} • Falta ${CurrencyUtils.formatBrl(totalCents - paidCents)}"
                     }
                 } else {
                     val effectiveAdvance = isPaid && isAdvancePayment
-                    repository.recordSale(
+                    val orderId = repository.recordSale(
                         cartItems = snapshot,
                         paymentMethod = paymentMethod,
                         isPaid = isPaid,
-                        isAdvancePayment = effectiveAdvance
+                        isAdvancePayment = effectiveAdvance,
+                        customerName = cleanCustomerName
                     )
+                    val orderLabel = if (cleanCustomerName.isNotEmpty()) {
+                        "Pedido #$orderId ($cleanCustomerName)"
+                    } else {
+                        "Pedido #$orderId"
+                    }
                     _cartItems.value = emptyList()
                     _isAdvancePaidDraft.value = false
+                    _orderNameDraft.value = ""
                     _searchQuery.value = ""
                     val formattedTotal = CurrencyUtils.formatBrl(totalCents)
                     _userMessage.value = when {
-                        !isPaid -> "Pedido salvo como Pendente — $formattedTotal"
-                        effectiveAdvance -> "Venda (Pago Adiantado) — $formattedTotal"
-                        else -> "Venda registrada — $formattedTotal"
+                        !isPaid -> "$orderLabel salvo como Pendente — $formattedTotal"
+                        effectiveAdvance -> "$orderLabel (Pago Adiantado) — $formattedTotal"
+                        else -> "$orderLabel registrado — $formattedTotal"
                     }
                 }
                 onSuccess()
@@ -512,6 +538,23 @@ class CaixaViewModel(
             } finally {
                 _isSavingSale.value = false
             }
+        }
+    }
+
+    fun renameOrder(orderId: Long, customerName: String) {
+        val clean = customerName.replace('\n', ' ').replace('\r', ' ').trim().take(60)
+        viewModelScope.launch {
+            runCatching { repository.updateOrderCustomerName(orderId, clean) }
+                .onSuccess {
+                    _userMessage.value = if (clean.isNotEmpty()) {
+                        "Pedido #$orderId ($clean) atualizado"
+                    } else {
+                        "Nome removido do Pedido #$orderId"
+                    }
+                }
+                .onFailure {
+                    _userMessage.value = "Erro ao atualizar o nome do pedido."
+                }
         }
     }
 

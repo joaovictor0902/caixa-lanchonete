@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Payments
@@ -108,6 +109,7 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
     var orderToDelete by remember { mutableStateOf<SaleOrderWithLines?>(null) }
     var orderToMarkPaid by remember { mutableStateOf<SaleOrderWithLines?>(null) }
     var cashPayoffOrder by remember { mutableStateOf<SaleOrderWithLines?>(null) }
+    var orderToRename by remember { mutableStateOf<SaleOrderWithLines?>(null) }
     var partialPayOrderId by remember { mutableStateOf<Long?>(null) }
     var expandedOrderIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showProductCounts by remember { mutableStateOf(false) }
@@ -430,6 +432,7 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
                         },
                         onPartialPayClick = { partialPayOrderId = order.orderId },
                         onMarkPaidClick = { orderToMarkPaid = order },
+                        onRenameClick = { orderToRename = order },
                         onDeleteClick = { orderToDelete = order }
                     )
                 }
@@ -629,7 +632,7 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
     if (pendingOrder != null) {
         AlertDialog(
             onDismissRequest = { orderToDelete = null },
-            title = { Text("Estornar venda #${pendingOrder.orderId}?") },
+            title = { Text("Estornar ${pendingOrder.displayTitle}?") },
             text = {
                 Text(
                     "Deseja excluir este pedido no valor de ${CurrencyUtils.formatBrl(pendingOrder.totalCents)}? A contagem e o faturamento serão atualizados imediatamente."
@@ -660,7 +663,7 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
             onDismissRequest = { orderToMarkPaid = null },
             title = {
                 Text(
-                    text = "Quitar pedido #${unpaidOrder.orderId}",
+                    text = "Quitar ${unpaidOrder.displayTitle}",
                     fontWeight = FontWeight.ExtraBold
                 )
             },
@@ -754,6 +757,57 @@ fun SalesReportScreen(viewModel: CaixaViewModel) {
         )
     }
 
+    val renameTarget = orderToRename
+    if (renameTarget != null) {
+        var draftName by remember(renameTarget.orderId, renameTarget.customerName) {
+            mutableStateOf(renameTarget.customerName)
+        }
+        AlertDialog(
+            onDismissRequest = { orderToRename = null },
+            title = {
+                Text(
+                    text = "Nome do Pedido #${renameTarget.orderId}",
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { draftName = it.replace('\n', ' ').replace('\r', ' ').take(60) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Nome do pedido (opcional)") },
+                    placeholder = { Text("Ex: família, João, Mesa 2") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    trailingIcon = {
+                        if (draftName.isNotEmpty()) {
+                            IconButton(onClick = { draftName = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Limpar nome")
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.renameOrder(renameTarget.orderId, draftName)
+                        orderToRename = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CaixaColors.CashGreen)
+                ) {
+                    Text("Salvar", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { orderToRename = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     if (livePartialOrder != null && !livePartialOrder.isPaid) {
         PartialPaymentSheet(
             order = livePartialOrder,
@@ -807,7 +861,7 @@ private fun CashPayoffDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Pagamento em Dinheiro — Pedido #${order.orderId}",
+                text = "Pagamento em Dinheiro — ${order.displayTitle}",
                 fontWeight = FontWeight.ExtraBold
             )
         },
@@ -1159,6 +1213,7 @@ private fun OrderHistoryCard(
     onToggleExpand: () -> Unit,
     onPartialPayClick: () -> Unit,
     onMarkPaidClick: () -> Unit,
+    onRenameClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val groupedLines = remember(order.lines) {
@@ -1201,29 +1256,43 @@ private fun OrderHistoryCard(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    Surface(
+                        color = if (!order.isPaid) CaixaColors.BrandRedSoft else CaixaColors.SurfaceWarmStrong,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = order.displayTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CaixaColors.InkPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
-                            color = if (!order.isPaid) CaixaColors.BrandRedSoft else CaixaColors.SurfaceWarmStrong,
-                            shape = RoundedCornerShape(8.dp)
+                            color = statusBadgeContainer,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.weight(1f, fill = false)
                         ) {
                             Text(
-                                text = "Pedido #${order.orderId}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = CaixaColors.InkPrimary,
+                                text = statusBadgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = statusBadgeContent,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
                                 contentDescription = null,
@@ -1239,21 +1308,6 @@ private fun OrderHistoryCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-
-                    Surface(
-                        color = statusBadgeContainer,
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text(
-                            text = statusBadgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = statusBadgeContent,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
                     }
                 }
 
@@ -1273,9 +1327,9 @@ private fun OrderHistoryCard(
                     Icon(
                         imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = if (isExpanded) {
-                            "Recolher pedido #${order.orderId}"
+                            "Recolher ${order.displayTitle}"
                         } else {
-                            "Ver produtos do pedido #${order.orderId}"
+                            "Ver produtos de ${order.displayTitle}"
                         },
                         tint = CaixaColors.InkSecondary,
                         modifier = Modifier.size(22.dp)
@@ -1489,8 +1543,27 @@ private fun OrderHistoryCard(
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        TextButton(
+                            onClick = onRenameClick,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = CaixaColors.InkPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (order.customerName.isBlank()) "Adicionar nome" else "Editar nome",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CaixaColors.InkPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         TextButton(
                             onClick = onDeleteClick,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -1637,7 +1710,7 @@ private fun PartialPaymentSheet(
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = "Pedido #${order.orderId} — Pagar Parcial",
+                text = "${order.displayTitle} — Pagar Parcial",
                 style = MaterialTheme.typography.headlineSmall
             )
             Spacer(modifier = Modifier.height(10.dp))
